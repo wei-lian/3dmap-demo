@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-import { model,landscape,rise } from './models.js'
+import { model,landscape,rise,level,statuses } from './models.js'
+import { roadWidth } from './campus-data.js'
 
 // 选取彼此分散的主路段，避免将行人与管线动画铺满每一条道路。
 export function planTraffic(streets,{pedestrians=3,pipePulses=3}={}) {
@@ -85,42 +86,151 @@ function atmosphere(scene) {
   }
 }
 
-export function createScene(host,state,select,cancelFlight,campus,inspect,selectFloor) {
+// 轮廓、定位环和道路高亮独立于业务模型，无需进入射线拾取列表。
+function effects(scene){
+  const group=()=>{
+    const root=new T.Group()
+    root.visible=false
+    scene.add(root)
+    return root
+  }
+  function part(root,geometry,color,opacity=1){
+    const mesh=new T.Mesh(geometry,new T.MeshBasicMaterial({
+      color,opacity,transparent:opacity<1,depthWrite:false,fog:false,side:T.DoubleSide
+    }))
+    root.add(mesh)
+    return mesh
+  }
+  function ring(root,radius,width,color,opacity){
+    const entity=part(root,new T.RingGeometry(radius-width,radius,96),color,opacity)
+    entity.rotation.x=-Math.PI/2
+    return entity
+  }
+  const stage=group(),marker=group(),frame=group(),way=group(),preview=group()
+  const grid=new T.GridHelper(2000,200,0x38c3ff,0x3282ba)
+  grid.material.transparent=true
+  grid.material.opacity=.26
+  stage.add(grid)
+  for(const r of [98,102,134]){
+    ring(stage,r,r===102?2:.5,'#2ac5ff',r===102?.09:.34).position.y=.24
+  }
+  const halo=ring(marker,1,.074,'#55ecff',.92)
+  const pulse=ring(marker,1,.038,'#55ecff',.8)
+  const base=ring(marker,.96,.96,'#62eaff',.13)
+  for(const side of [-1,1]){
+    for(const edge of ['horizontal','vertical']){
+      for(const haze of [false,true]){
+        const stripe=part(frame,new T.BoxGeometry(1,1,1),haze?'#05baff':'#83fcff',haze?.21:1)
+        stripe.userData={side,edge,haze}
+      }
+    }
+  }
+  function outline(b,y){
+    frame.visible=true
+    frame.position.set(b.x,y,b.center)
+    for(const line of frame.children){
+      const {side,edge,haze}=line.userData
+      const thick=haze?3.6:1.05
+      const horizontal=edge==='horizontal'
+      line.scale.set(horizontal?b.w+4:thick,thick,horizontal?thick:b.d+4)
+      line.position.set(horizontal?0:side*(b.w/2+1),0,horizontal?side*(b.d/2+1):0)
+    }
+  }
+  function beacon(x,y,z,radius,color,time){
+    marker.visible=true
+    marker.position.set(x,y,z)
+    marker.scale.setScalar(radius)
+    const phase=time*.77%1
+    pulse.scale.setScalar(1+phase*.35)
+    pulse.material.opacity=.88*(1-phase)
+    for(const piece of [halo,pulse,base])piece.material.color.set(color)
+  }
+  for(const strip of [way,preview]){
+    const color=strip===way?'#34f6bd':'#61dbff'
+    for(const side of [-1,0,1]){
+      const line=part(strip,new T.BoxGeometry(1,.5,side===0?roadWidth:2.2),color,side===0?.48:1)
+      line.position.z=side*roadWidth*.5
+    }
+  }
+  function route(strip,segment){
+    strip.visible=!!segment
+    if(!segment)return
+    const [[x,z],[u,v]]=segment
+    strip.position.set((x+u)/2,3,(z+v)/2)
+    strip.rotation.y=-Math.atan2(v-z,u-x)
+    strip.scale.x=Math.hypot(u-x,v-z)
+  }
+  return {
+    stage,outline,beacon,
+    clear(){marker.visible=frame.visible=false},
+    roads(chosen,hovered){route(way,chosen);route(preview,hovered===chosen?null:hovered)}
+  }
+}
+
+export function createScene(host,state,select,cancelFlight,campus,inspect,selectFloor,{selectRoad,hover}={}) {
   const renderer=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance'})
   const canvas=renderer.domElement
   host.append(canvas)
   const scene=new T.Scene(),camera=new T.PerspectiveCamera(39,1,2,6500)
   const controls=new OrbitControls(camera,canvas)
   controls.minPolarAngle=.15;controls.maxPolarAngle=1.38
-  controls.minDistance=180;controls.maxDistance=3300;controls.autoRotateSpeed=.85
+  controls.minDistance=46;controls.maxDistance=3900;controls.autoRotateSpeed=.85
   const {buildings,streets}=campus
-  const {roads,pipes,context}=landscape(scene,campus),updateWeather=atmosphere(scene),move=traffic(roads,pipes,streets)
+  const terrain=new T.Group()
+  scene.add(terrain)
+  const {roads,pipes,context}=landscape(terrain,campus),updateWeather=atmosphere(scene),move=traffic(roads,pipes,streets)
   const blocks=buildings.map(b=>model(b,scene))
-  const center=new T.Vector3(570,13,462), offset=new T.Vector3(425,940,1330)
-  let flight,frame,last=0,time=0,down,width,height,compact
+  const fx=effects(scene)
+  const center=new T.Vector3(570,13,462)
+  let flight,frame,last=0,time=0,down,width,height,compact,hovered
+
+  function padding(){
+    const left=compact||state.folded||state.detail?0:305
+    const right=state.detail&&!compact?360:0
+    const bottom=state.detail&&compact?height*.42:0
+    const tags=state.selected&&!state.floor?(compact?90:118):0
+    return {left,right,bottom,tags}
+  }
+  function shift(){
+    const {left,right,bottom,tags}=padding()
+    const x=(right+tags-left)/2,y=bottom/2
+    if(camera.view?.offsetX!==x||camera.view?.offsetY!==y||camera.view?.fullWidth!==width||camera.view?.fullHeight!==height)
+      camera.setViewOffset(width,height,x,y,width,height)
+  }
 
   // 画面偏移为操作面板留出空间，保持镜头目标和点击拾取一致。
   function resize(){
-    width=host.clientWidth; height=host.clientHeight; compact=width<=760
-    const left=compact||state.folded?0:305
+    width=Math.max(1,host.clientWidth);height=Math.max(1,host.clientHeight);compact=width<=760
     renderer.setPixelRatio(Math.min(devicePixelRatio,1.6))
     renderer.setSize(width,height)
-    camera.setViewOffset(width,height,-left/2,0,width,height)
-    camera.updateProjectionMatrix()
-    offset.set(430,1050,1240).setLength(Math.min(3230,Math.max(1370,1610*height/(width-left-45))))
+    shift()
   }
   function fly(target,eye,instant=false){
     flight={target,eye,from:camera.position.clone(),origin:controls.target.clone(),progress:instant?1:0}
   }
-  function home(instant=false){
-    fly(center,center.clone().add(offset),instant)
+  // 对包围盒的八个角分别计算视锥所需距离，避免窄屏楼层或标签被面板裁掉。
+  function frameObject(target,direction,size,instant=false){
+    const {left,right,bottom,tags}=padding()
+    const usableW=Math.max(125,width-left-right-tags-(compact?24:95))
+    const usableH=Math.max(120,height-bottom-(compact?126:145))
+    const depth=new T.Vector3(...direction).normalize()
+    const across=new T.Vector3().crossVectors(camera.up,depth).normalize()
+    const upward=new T.Vector3().crossVectors(depth,across)
+    const focal=height/Math.tan(T.MathUtils.degToRad(camera.fov/2))
+    let length=controls.minDistance
+    for(const x of [-.5,.5])for(const y of [-.5,.5])for(const z of [-.5,.5]){
+      const vertex=new T.Vector3(x*size[0],y*size[1],z*size[2])
+      const required=focal*Math.max(Math.abs(vertex.dot(across))/usableW,Math.abs(vertex.dot(upward))/usableH)
+      length=Math.max(length,vertex.dot(depth)+required)
+    }
+    fly(target,target.clone().add(depth.setLength(Math.min(length,controls.maxDistance))),instant)
   }
+  function home(instant=false){frameObject(center,[.34,.91,1],[930,175,800],instant)}
   // 预设视角不改变当前选择，建筑剖面使用近距离视角。
   function viewpoint(name){
     const target=controls.target.clone()
     const eye={top:[0,1,.16],east:[1,.71,.08],south:[0,.48,1],west:[-1,.68,.22]}[name]
-    const distance=state.selected?Math.max(505,controls.getDistance()):offset.length()
-    fly(target,target.clone().add(new T.Vector3(...eye).setLength(distance)))
+    if(eye)fly(target,target.clone().add(new T.Vector3(...eye).setLength(controls.getDistance())))
   }
   function pan(enabled){
     controls.mouseButtons.LEFT=enabled?T.MOUSE.PAN:T.MOUSE.ROTATE
@@ -129,59 +239,142 @@ export function createScene(host,state,select,cancelFlight,campus,inspect,select
     controls.screenSpacePanning=false
   }
   function focus(b){
-    const target=new T.Vector3(b.x,b.floors*rise*.5,b.center)
-    const length=Math.max(415,b.floors*83,b.w*2.55)*(compact?Math.max(1,height/width*.78):1)
-    fly(target,target.clone().add(new T.Vector3(.34,.45,1).setLength(length)))
+    const h=(b.floors-1)*rise+24
+    frameObject(new T.Vector3(b.x,h*.5,b.center),[.36,.39,1],[b.w+10,h,b.d+8])
+  }
+  function floor(b,n){
+    if(!n)return focus(b)
+    frameObject(new T.Vector3(b.x,(n-1)*rise+10,b.center),[.21,1,.86],[b.w+16,28,b.d+16])
+  }
+  function device(b,dev){
+    const machine=blocks.find(m=>m.b.id===b.id)?.machines.find(m=>m.dev.id===dev.id)
+    if(!machine)return
+    const h=machine.unit.userData.height
+    const target=new T.Vector3(b.x+dev.x,(dev.floor-1)*rise+(h+3)/2,b.center+dev.z)
+    frameObject(target,[.46,.64,1],[38,36,28])
+  }
+  function road(index){
+    if(!streets[index])return
+    const [[x,z],[u,v]]=streets[index]
+    const length=Math.hypot(u-x,v-z)
+    const sign=u>=x?1:-1
+    frameObject(new T.Vector3((x+u)/2,2,(z+v)/2),[sign*(z-v)/length,2.3,sign*(u-x)/length],
+      [Math.abs(x-u)+105,54,Math.abs(z-v)+105])
+  }
+  function hotspot(b){
+    frameObject(new T.Vector3(b.x,b.height*.56,b.center),[.44,.83,1],[b.w+190,b.height+115,b.d+155])
+  }
+  function focusPoint(position){
+    if(!position)return
+    const target=new T.Vector3(position.x,position.y,position.z)
+    frameObject(target,[.37,.56,1],[36,42,36])
   }
   function zoom(factor){
     flight=null
     camera.position.sub(controls.target).divideScalar(factor).add(controls.target)
   }
-  // 按模型表面拾取，忽略拖拽和未显示的几何体。
-  const ray=new T.Raycaster()
-  canvas.addEventListener('pointerdown',e=>{down=[e.clientX,e.clientY]})
-  canvas.addEventListener('click',e=>{
-    if(!down || Math.hypot(e.clientX-down[0],e.clientY-down[1])>5 || !state.layers.buildings)return
+  // 透明层、定位圈和悬浮标签不参与实体拾取。
+  const ray=new T.Raycaster(),ground=new T.Plane(new T.Vector3(0,1,0),-1.7)
+  const point=new T.Vector3(),nearest=new T.Vector3(),pickMap=new WeakMap()
+  const segments=streets.map(pair=>new T.Line3(...pair.map(([x,z])=>new T.Vector3(x,1.7,z))))
+  for(const {b,shell,decks,machines} of blocks){
+    shell.traverse(o=>{if(o.isMesh)pickMap.set(o,{b})})
+    decks.forEach((deck,i)=>deck.traverse(o=>{
+      if(!o.isMesh)return
+      o.material.fog=false
+      pickMap.set(o,{b,floor:i+1})
+    }))
+    for(const {dev,unit} of machines)unit.traverse(o=>{if(o.isMesh)pickMap.set(o,{b,floor:dev.floor,dev})})
+  }
+  function pick(e){
     const rect=canvas.getBoundingClientRect()
     ray.setFromCamera(new T.Vector2((e.clientX-rect.left)/width*2-1,1-(e.clientY-rect.top)/height*2),camera)
     const visible=[]
-    for(const m of blocks)if(m.root.visible){
-      m.root.traverseVisible(obj=>{if(obj.isMesh)visible.push(obj)})
+    if(state.layers.buildings)for(const m of blocks){
+      m.root.traverseVisible(obj=>{
+        if(obj.isMesh&&(!state.floor||pickMap.get(obj)?.floor===state.floor))visible.push(obj)
+      })
     }
     const hit=ray.intersectObjects(visible,false)[0]
-    const choice=blocks.find(m=>m.root.getObjectById(hit?.object.id))
-    if(!choice)return
-    if(state.selected===choice.b.id){
-      const machine=choice.machines.find(m=>m.unit.getObjectById(hit.object.id))
-      if(machine && state.layers.devices){
-        if(!state.floor)selectFloor(machine.dev.floor)
-        inspect(machine.dev)
-        return
-      }
-      const i=choice.decks.findIndex(d=>d.getObjectById(hit.object.id))
-      if(i>=0)selectFloor(i+1)
-    }else select(choice.b)
+    if(hit)return pickMap.get(hit.object)
+    if(state.selected||!state.layers.roads||!selectRoad||!ray.ray.intersectPlane(ground,point))return
+    let min=roadWidth/2+3,road=-1
+    segments.forEach((path,i)=>{
+      const distance=path.closestPointToPoint(point,true,nearest).distanceTo(point)
+      if(distance<min){min=distance;road=i}
+    })
+    if(road>=0)return {road}
+  }
+  function highlight(hit){
+    const prev=hovered?.b?.id
+    hovered=hit
+    canvas.style.cursor=hit?'pointer':''
+    if(hit?.b?.id!==prev)hover?.(hit?.b?.id||'')
+  }
+  let pointer
+  canvas.addEventListener('pointermove',e=>{if(!e.buttons&&e.pointerType!=='touch')pointer=e})
+  canvas.addEventListener('pointerleave',()=>{pointer=null;highlight()})
+  canvas.addEventListener('pointerdown',e=>{pointer=null;down=[e.clientX,e.clientY]})
+  canvas.addEventListener('click',e=>{
+    if(!down||Math.hypot(e.clientX-down[0],e.clientY-down[1])>5)return
+    down=null
+    const hit=pick(e)
+    highlight()
+    if(!hit)return
+    if(hit.road!=null)selectRoad(hit.road)
+    else if(state.selected!==hit.b.id)select(hit.b)
+    else if(hit.dev&&state.layers.devices){
+      if(!state.floor)selectFloor(hit.floor)
+      inspect(hit.dev)
+    }else if(hit.floor)selectFloor(hit.floor)
   })
-  controls.addEventListener('start',()=>{flight=null;cancelFlight()})
+  controls.addEventListener('start',()=>{flight=null;highlight();cancelFlight()})
   resize();home(true)
   const observer=new ResizeObserver(resize);observer.observe(host)
-  const pos=new T.Vector3()
-  // 将真实世界坐标投影到按钮，设备标签紧跟当前楼板。
+  const pos=new T.Vector3(),white=new T.Color('#ffffff')
   const occupied=[]
-  function project(id,x,y,z){
+  function project(id,x,y,z,deck){
     const label=host.querySelector('[data-mark="'+id+'"]')
     if(!label)return
     pos.set(x,y,z).project(camera)
-    label.hidden=pos.z>1 || pos.z< -1
+    if(deck){
+      // 取投影后最右侧的楼层边角，旋转时标记始终位于楼板外侧。
+      for(const dx of [-.5,.5])for(const dz of [-.5,.5]){
+        point.set(x+deck.w*dx,y,z+deck.d*dz).project(camera)
+        if(point.x>pos.x)pos.copy(point)
+      }
+    }
+    label.hidden=pos.z>1||pos.z< -1||Math.abs(pos.x)>1.06||Math.abs(pos.y)>1.08
+    if(label.hidden)return
     const px=Math.round((1+pos.x)*width/2)
     let py=Math.round((1-pos.y)*height/2)
-    if(!label.hidden && !state.selected){
-      const half=(label.offsetWidth||86)/2
-      const step=compact?26:34
+    const half=(label.offsetWidth||86)/2
+    const step=compact?28:36
+    if(deck){
+      const {right,bottom}=padding()
+      const extra=Math.min(compact?9:22,width-right-px-half*2-8)
+      py=Math.min(py,height-bottom-22)
+      for(const used of occupied)py=Math.min(py,used.y-step)
+      label.style.setProperty('--leader',Math.max(0,extra)+'px')
+      label.style.transform='translate('+(px+extra)+'px,'+py+'px) translateY(-50%)'
+    }else{
+      py-=14
       for(let i=0;i<8&&occupied.some(p=>Math.abs(p.x-px)<p.half+half+3&&Math.abs(p.y-py)<step);i++)py-=step
-      occupied.push({x:px,y:py,half})
+      label.style.transform='translate('+px+'px,'+Math.max(34,py)+'px) translate(-50%,-100%)'
     }
-    label.style.transform='translate('+px+'px,'+py+'px) translate(-50%,-100%)'
+    occupied.push({x:px,y:py,half})
+  }
+  function dim(deck,inactive){
+    if(!!deck.userData.dim===inactive)return
+    deck.userData.dim=inactive
+    for(const obj of deck.children){
+      if(!obj.isMesh)continue
+      obj.material.transparent=inactive
+      obj.material.depthWrite=!inactive
+      obj.material.opacity=inactive?.045:1
+      obj.material.color.set(inactive?'#4294c8':'#ffffff')
+      obj.material.needsUpdate=true
+    }
   }
   function render(now){
     frame=requestAnimationFrame(render)
@@ -195,34 +388,69 @@ export function createScene(host,state,select,cancelFlight,campus,inspect,select
       controls.target.lerpVectors(flight.origin,flight.target,t)
       if(t===1)flight=null
     }
+    shift()
     controls.autoRotate=state.camera==='orbit'&&!flight
     controls.update(dt);camera.updateMatrixWorld()
+    if(pointer){highlight(pick(pointer));pointer=null}
+    const inside=!!state.selected
+    terrain.visible=!inside
+    context.visible=state.layers.buildings
     roads.visible=state.layers.roads;pipes.visible=state.layers.pipes
-    move(time);updateWeather(state.day,state.weather,state.motion?dt:0)
+    if(!inside)move(time)
+    updateWeather(state.day,inside?'晴天':state.weather,state.motion?dt:0)
+    fx.stage.visible=inside
+    if(inside){
+      scene.fog.color.set(state.day?0x224361:0x071a32)
+      scene.fog.density=.00175
+    }
+    fx.clear()
     occupied.length=0
+    const drawRoad=!inside&&state.layers.roads
+    fx.roads(drawRoad&&streets[state.road],drawRoad&&streets[hovered?.road])
+    if(drawRoad&&streets[state.road]){
+      const [[x,z],[u,v]]=streets[state.road]
+      project('road-'+state.road,(x+u)/2,6,(z+v)/2)
+    }
     for(const m of blocks){
       const {b}=m,selected=state.selected===b.id
       m.root.visible=state.layers.buildings&&(!state.selected||selected)
-      context.visible=state.layers.buildings&&!state.selected
       m.open=state.motion?T.MathUtils.damp(m.open||0,+selected,5,dt):+selected
-      m.shell.visible=m.open<.32;m.interior.visible=!m.shell.visible
-      m.accent.color.set(state.color(b))
-      m.shell.children.filter(c=>c.isInstancedMesh&&!c.material.isMeshBasicMaterial).forEach(c=>{
-        c.material.color.set(state.mode==='status'&&state.color(b)==='#5bcaff'?'#ffffff':state.color(b))
-      })
-      if(m.interior.visible && selected){
-        m.decks.forEach((deck,i)=>{
-          deck.position.y=i*(14+(rise-14)*m.open)
-          deck.visible=!state.floor||state.floor===i+1
-          if(!state.floor)project('floor-'+(i+1),b.x,deck.position.y+18,b.center+b.d*.42)
-        })
-        for(const {dev,deck,unit} of m.machines){
-          unit.visible=state.layers.devices
-          unit.scale.setScalar(dev.id===state.activeDevice?1.26:1)
-          if(unit.visible&&deck.visible&&state.floor)project(dev.id,b.x+dev.x*1.42,deck.position.y+25,b.center+dev.z)
+      if(!m.root.visible)continue
+      m.shell.visible=!selected
+      m.interior.visible=selected
+      if(!selected){
+        const color=state.color(b)
+        const hot=state.hotspot===b.id
+        const over=state.highlight===b.id||hovered?.b?.id===b.id
+        m.accent.color.set(over?'#f1ffff':color)
+        for(const c of m.shell.children){
+          if(!c.isInstancedMesh||c.material.isMeshBasicMaterial)continue
+          c.material.color.set(color).lerp(white,over?.86:.32)
+          c.material.emissive.set(over?'#227198':hot?'#125069':'#000000')
         }
+        if(over)fx.outline(b,3.9)
+        if(hot)fx.beacon(b.x,4,b.center,Math.hypot(b.w,b.d)*.62,color,time)
+        project(b.id,b.x,m.top+8,b.center)
+        continue
       }
-      project(b.id,b.x,m.top+8,b.center)
+      fx.stage.position.set(b.x,-3,b.center)
+      m.decks.forEach((deck,i)=>{
+        const inactive=!!state.floor&&state.floor!==i+1
+        deck.position.y=i*(level+(rise-level)*m.open)
+        deck.visible=!inactive||!state.activeDevice
+        dim(deck,inactive)
+        if(!state.floor)project('floor-'+(i+1),b.x,deck.position.y+3,b.center,b)
+        if(i+1===(state.floor||hovered?.floor))fx.outline(b,deck.position.y+2)
+      })
+      for(const {dev,deck,unit} of m.machines){
+        unit.visible=state.layers.devices&&(!state.floor||state.floor===dev.floor)
+        if(!unit.visible)continue
+        const x=b.x+dev.x,z=b.center+dev.z
+        if(dev.id===(state.activeDevice||hovered?.dev?.id)){
+          fx.beacon(x,deck.position.y+3.41,z,dev.name==='新风机组'?12.8:9,statuses[dev.state],time)
+        }
+        if(state.floor)project(dev.id,x,deck.position.y+unit.userData.height,z)
+      }
     }
     renderer.render(scene,camera)
   }
@@ -234,10 +462,5 @@ export function createScene(host,state,select,cancelFlight,campus,inspect,select
     })
     renderer.dispose();canvas.remove()
   }
-  function floor(b,n){
-    if(!n)return focus(b)
-    const target=new T.Vector3(b.x,(n-1)*rise+10,b.center)
-    fly(target,target.clone().add(new T.Vector3(.22,1,.88).setLength(Math.max(260,b.w*1.95,compact?410:0))))
-  }
-  return {home,focus,zoom,resize,destroy,viewpoint,pan,floor}
+  return {home,focus,zoom,resize,destroy,viewpoint,pan,floor,device,road,hotspot,focusPoint}
 }

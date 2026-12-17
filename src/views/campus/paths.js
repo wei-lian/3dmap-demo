@@ -4,15 +4,21 @@ export function plan(campus,stops,origin=null){
   const nodes={...campus.nodes},edges=campus.edges.slice()
   let ids=stops.slice()
   if(origin){
+    if(!Number.isFinite(origin.x)||!Number.isFinite(origin.z)||!Array.isArray(origin.edge)||
+        origin.edge.length!==2||!edges.some(([a,b])=>origin.edge.includes(a)&&origin.edge.includes(b))){
+      throw Error('当前位置不在有效路段')
+    }
     nodes.here=[origin.x,origin.z]
     edges.push(...origin.edge.map(id=>['here',id]))
     ids=['here',...ids]
   }
-  if(ids.length<2||ids.some(id=>!nodes[id]))throw Error('无效行程')
+  if(ids.length<2||ids.some(id=>!Object.hasOwn(nodes,id)))throw Error('无效行程')
   const links=new Map(Object.keys(nodes).map(id=>[id,new Map()]))
   for(const [a,b] of edges){
     const dist=Math.hypot(nodes[a][0]-nodes[b][0],nodes[a][1]-nodes[b][1])
-    links.get(a).set(b,dist);links.get(b).set(a,dist)
+    links.get(a).set(b,dist)
+    // 临时起点仅可出发，后续折返仍走原路，避免浮点误差让后续路段包含 here。
+    if(a!=='here')links.get(b).set(a,dist)
   }
   // 逐段求最短路，保持自选或预设的经停顺序。
   function connect(start,end){
@@ -52,13 +58,14 @@ export function plan(campus,stops,origin=null){
   return {points,visits,distance,origin,meters:Math.round(distance*scale)}
 }
 
-// 编辑途中路线时保留当前位置和未经过的途经点，已走过的站点从新路线中移除。
-export function continueRoute(stops,position,visited=[]){
-  const end=stops.at(-1)
-  const passed=new Set(visited)
-  const pending=stops.slice(1,-1).filter(id=>id!==position.site&&!passed.has(id))
+// 只按约定顺序核销途经点。途中起步时 stops 第一项仍是待访问站点。
+export function continueRoute(stops,position,visited=[],origin=null){
+  let index=origin?0:1
+  for(const site of visited){
+    if(index<stops.length-1&&stops[index]===site)index++
+  }
   return {
-    stops:[...(position.site?[position.site]:[]),...pending,end],
+    stops:[...(position.site?[position.site]:[]),...stops.slice(index)],
     origin:position.site?null:position
   }
 }

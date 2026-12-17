@@ -18,5 +18,5 @@ export const router = createRouter({
 // 对可直达URL的学年口径统一校验，避免显示未支持的周期。
 router.beforeEach(to => {
   const year = Number(to.query.year)
-  if (![2024, 2025, 2026].includes(year)) return { ...to, query: { year: 2026 }, replace: true }
+  if (![2024, 2025, 2026].includes(year)) return { ...to, query: { ...to.query, year: 2026 }, replace: true }
 })

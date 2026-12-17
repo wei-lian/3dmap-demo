@@ -1,8 +1,9 @@
 <script setup>
+const emit=defineEmits(['click'])
 defineProps({position:Object,moving:Boolean,stride:Number,character:Object})
 </script>
 <template>
-  <g class="walker" :transform="'translate('+position.x+' '+position.z+')'" pointer-events="none">
+  <g class="walker" :transform="'translate('+position.x+' '+position.z+')'" role="button" tabindex="0" aria-label="查看导览人物进度" @click.stop="emit('click')" @keydown.enter.stop="emit('click')" @keydown.space.prevent.stop="emit('click')" style="cursor:pointer">
     <ellipse cy="2" rx="18" ry="6" fill="#4b5747" opacity=".32"/>
     <g :transform="'scale('+(position.dx<0?-1:1)+' 1) translate(0 '+(moving?-Math.abs(stride)*2:0)+')'" stroke="#4a392f" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round">
       <g v-for="s in [-1,1]" :key="s" :transform="'translate('+(position.dx?0:s*4)+' -15) rotate('+(position.dx?stride*s*36:stride*s*10)+')'">

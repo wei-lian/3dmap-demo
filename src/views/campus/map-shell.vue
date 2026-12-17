@@ -4,10 +4,10 @@ import { campusNames } from './campus-data.js'
 import { useRoute,useRouter } from 'vue-router'
 import { ArrowLeft,Box,Map,Maximize,Minimize,Landmark,Plus,Minus,Scan,PanelLeft } from 'lucide-vue-next'
 import './maps.scss'
-defineProps({paper:Boolean,campus:Object})
+defineProps({paper:Boolean,campus:Object,objectId:String,detail:Boolean})
 defineEmits(['zoom','reset'])
 const route=useRoute(),router=useRouter()
-function switchCampus(campus){router.push({name:route.name,query:{...route.query,campus}})}
+function switchCampus(campus){router.push({name:route.name,query:{...route.query,campus,object:undefined}})}
 const full=ref(false), warning=ref('')
 const folded=ref(window.innerWidth<=760)
 const sync=()=>{full.value=!!document.fullscreenElement}
@@ -23,17 +23,17 @@ onBeforeUnmount(()=>document.removeEventListener('fullscreenchange',sync))
 defineExpose({folded})
 </script>
 <template>
-  <main class="atlas" :class="{paper,folded}">
+  <main class="atlas" :class="{paper,folded,'has-detail':detail}">
     <header>
       <div class="map-brand"><Landmark :size="29"/><strong>绍兴大学</strong><select :value="campus.key" aria-label="切换校区" @change="switchCampus($event.target.value)">
           <option v-for="(name,key) in campusNames" :key="key" :value="key">{{name}}校区</option>
         </select></div>
       <nav>
-        <router-link v-for="(label,key) in {campus:'3D 智慧园区',guide:'2.5D 导览'}" :key="key" :to="{name:key,query:route.query}">
+        <router-link v-for="(label,key) in {campus:'3D 智慧园区',guide:'2.5D 导览'}" :key="key" :to="{name:key,query:{...route.query,object:key===route.name?route.query.object:objectId}}">
           <component :is="key==='campus'?Box:Map" :size="17"/>{{label}}
         </router-link>
       </nav>
-      <div class="map-exit"><router-link aria-label="返回驾驶舱" :to="{name:'overview',query:route.query}"><ArrowLeft :size="17"/><span>返回驾驶舱</span></router-link>
+      <div class="map-exit"><router-link aria-label="返回驾驶舱" :to="{name:'overview',query:{year:route.query.year}}"><ArrowLeft :size="17"/><span>返回驾驶舱</span></router-link>
         <button aria-label="切换全屏" :title="warning||'切换全屏'" @click="fullscreen"><Minimize v-if="full"/><Maximize v-else/></button>
       </div>
     </header>

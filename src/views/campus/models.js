@@ -1,8 +1,9 @@
 import * as T from 'three'
 import { floorHeight,roadWidth } from './campus-data.js'
+import { furnishFloor, buildEquipment } from './interior.js'
 
 // 同一批静态构件按几何体和材质合并成实例，避免为每扇窗和每棵树单独绘制。
-function batch(parent) {
+function batch(parent,indoor=false) {
   const sets=new Map(), pose=new T.Object3D()
   function shape(type,x,y,z,w,h,d,color,lit=false,angle=0){
     const key=type+Number(lit)
@@ -17,8 +18,19 @@ function batch(parent) {
   function finish(){
     for(const [key,items] of sets){
       const geometry=key.startsWith('box')?new T.BoxGeometry():key.startsWith('crown')?new T.DodecahedronGeometry(.5):
-        new T.CylinderGeometry(key.startsWith('cone')?0:.5,.5,1,12)
-      const mesh=new T.InstancedMesh(geometry,key.endsWith('1')?new T.MeshBasicMaterial():new T.MeshLambertMaterial({flatShading:true}),items.length)
+        new T.CylinderGeometry(key.startsWith('cone')?0:.5,.5,1,indoor?24:12)
+      const luminous=key.endsWith('1')
+      // 剖切后的室内使用固定工作照明，按朝向为实例基元着色，夜景也能区分立面和顶面。
+      if(indoor&&!luminous){
+        const n=geometry.attributes.normal,colors=[]
+        for(let i=0;i<n.count;i++){
+          const light=Math.max(.2,.45+.47*n.getY(i)+.22*n.getZ(i)-.14*n.getX(i))
+          colors.push(light*.92,light,light*1.05)
+        }
+        geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3))
+      }
+      const material=indoor||luminous?new T.MeshBasicMaterial({vertexColors:indoor&&!luminous}):new T.MeshLambertMaterial({flatShading:true})
+      const mesh=new T.InstancedMesh(geometry,material,items.length)
       items.forEach(([matrix,color],i)=>{mesh.setMatrixAt(i,matrix);mesh.setColorAt(i,color)})
       parent.add(mesh)
     }
@@ -30,7 +42,7 @@ function randomSeed(seed){
 }
 export const level=floorHeight
 export const rise=42
-export const statuses={'在线':'#35f3bd','预警':'#ffae41','离线':'#ff657e'}
+export const statuses={'正常':'#35f3bd','在线':'#35f3bd','预警':'#ffae41','异常':'#ff5168','离线':'#96a6ba'}
 
 // 外立面与剖面分开构建，展开时移走外壳，楼板和设备一起移动。
 export function model(b,parent){
@@ -108,23 +120,14 @@ export function model(b,parent){
   }
   finish()
   for(let i=0;i<floors;i++) {
-    const deck=new T.Group(), inside=batch(deck)
-    decks.push(deck); interior.add(deck)
-    inside.box(0,1,0,w+2,2,d+2,'#5bbef4',true)
-    inside.box(0,2,0,w,2,d,stone)
-    inside.box(0,10,-d*.48,w,16,3,dark)
-    for(let j=-2;j<=2;j++){
-      inside.box(j*w/5,10,-d*.23,2,15,d*.48,trim)
-      inside.box(j*w/5+w*.05,6,-d*.3,10,6,9,glass)
-      inside.box(j*w/5,12,d*.48,2,20,2,trim)
-    }
-    for (const dev of b.devices.filter(dev=>dev.floor===i+1)){
-      const {x,z}=dev, color=statuses[dev.state]
-      const unit=new T.Group(),parts=batch(unit)
+    const deck=new T.Group(),inside=batch(deck,true)
+    decks.push(deck);interior.add(deck)
+    furnishFloor(inside,b,i+1)
+    for(const dev of b.levels[i].devices){
+      const unit=new T.Group(),parts=batch(unit,true)
+      unit.position.set(dev.x,0,dev.z)
+      unit.userData.height=buildEquipment(parts,dev,statuses[dev.state])
       deck.add(unit)
-      parts.box(x,12,z,17,18,13,'#11233d')
-      for(let k=0;k<4;k++) parts.box(x,6+k*4,z+6.6,12,1,1,color,true)
-      parts.round(x,22,z,6,2,6,color,true)
       parts.finish()
       machines.push({dev,deck,unit})
     }

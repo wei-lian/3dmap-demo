@@ -72,3 +72,25 @@
   .atlas header nav a{font-size:12px;padding:8px}
   .atlas .map-source{font-size:9px}
 }
+
+.atlas {
+  --sheet:340px;
+  button:focus-visible, a:focus-visible, [role="button"]:focus-visible {outline:2px solid var(--tint);outline-offset:3px}
+  button:disabled{opacity:.48}
+  .map-fold,.map-tools,.scenery,.environment,.layer-menu {transition:right .28s ease}
+  &.has-detail {
+    .map-tools,.scenery,.environment,.layer-menu {right:calc(var(--sheet) + 30px)}
+    .park-camera {left:calc((100% - var(--sheet))/2);max-width:calc(100% - var(--sheet) - 24px);flex-wrap:wrap;justify-content:center}
+    .map-source {max-width:calc(100% - 380px)}
+  }
+  @media(max-width:930px) and (min-width:761px){
+    &.has-detail .park-camera {max-width:calc(100% - 385px);flex-wrap:wrap;justify-content:center}
+  }
+  @media(max-width:760px){
+    &.has-detail {
+      .map-tools,.scenery,.environment,.layer-menu {right:10px}
+      .park-camera {bottom:calc(42% + 22px);left:50%}
+      .map-source {display:none}
+    }
+  }
+}

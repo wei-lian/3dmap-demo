@@ -1,36 +1,39 @@
 <script setup>
-import {ref,computed,onMounted,onBeforeUnmount,watch} from 'vue'
-import { useRoute } from 'vue-router'
-import { Search,X,ArrowUpDown,Play,Pause,RotateCcw,Route,Footprints,LocateFixed,ChevronRight,MapPin,Sun,Moon } from 'lucide-vue-next'
+import {ref,computed,onMounted,onBeforeUnmount,watch,nextTick} from 'vue'
+import { useRoute,useRouter } from 'vue-router'
+import { Search,X,ArrowUpDown,Play,Pause,RotateCcw,Route,Footprints,LocateFixed,ChevronRight,MapPin,Sun,Moon,Clock3,UsersRound,Navigation,Info,Compass,MapPinned,ArrowUpRight,Store,CarFront,Package } from 'lucide-vue-next'
 import MapShell from './map-shell.vue'
 import Illustration from './illustration.vue'
 import PaperBuilding from './paper-building.vue'
 import Walker from './walker.vue'
 import { getCampus,characters,itineraries,modes } from './campus-data.js'
-import { plan,locate,project,screenPosition,continueRoute,nextDestination } from './paths.js'
+import { project,screenPosition } from './paths.js'
 import { usePaperMap } from './use-paper-map.js'
-const campus=getCampus(useRoute().query.campus)
+import { useItinerary } from './use-itinerary.js'
+import SpatialPanel from './spatial-panel.vue'
+import BuildingDetail from './building-detail.vue'
+import { createExplorer,useCampusClock } from './spatial.js'
+const route=useRoute(),router=useRouter()
+const campus=getCampus(route.query.campus)
 const {sites,places,buildings}=campus
-const host=ref(),shell=ref(),input=ref(''),detail=ref(null),interior=ref(false)
+const host=ref(),shell=ref(),input=ref(''),detail=ref(null),interior=ref(false),walkerPanel=ref(false),floorFocus=ref(null)
 const map=usePaperMap(shell,host)
 const season=ref('spring'),night=ref(false),avatar=ref(0),tour=ref('visit')
-const stops=ref(['gate','hall','class','library']),origin=ref(null),kind=ref('visit')
-const distance=ref(0),playing=ref(false),locked=ref(false),speed=ref(1)
-const line=computed(()=>plan(campus,stops.value,origin.value))
+const playing=ref(false),locked=ref(false),speed=ref(1)
+let stay=0
+const itinerary=useItinerary(campus,{
+  beforeChange(){const resume=playing.value;pause();stay=0;locked.value=false;return resume},
+  afterChange(resume){if(resume)requestAnimationFrame(toggle)}
+})
+const {stops,origin,kind,distance,line,world,visited,done,first,lastStop,via,available}=itinerary
 const points=computed(()=>line.value.points.map(p=>project(p.x,p.z)))
 const trace=computed(()=>points.value.map(p=>p.x+','+p.z).join(' '))
-const world=computed(()=>locate(line.value,distance.value))
 const position=computed(()=>screenPosition(world.value))
 const covered=computed(()=>[...points.value.filter((p,i)=>line.value.points[i].distance<distance.value),position.value].map(p=>p.x+','+p.z).join(' '))
-const visited=computed(()=>line.value.visits.filter(p=>p.distance<=distance.value))
 const current=computed(()=>places[visited.value.at(-1)?.site]||{name:'途中',story:'从当前路段继续前往下一站。'})
-const done=computed(()=>distance.value>=line.value.distance)
 const results=computed(()=>input.value.trim()?sites.filter(p=>p.name.includes(input.value.trim())):[])
 const label=computed(()=>playing.value?'暂停行走':done.value?'重新行走':distance.value?'继续行走':'开始行走')
-const block=computed(()=>buildings.find(b=>b.id===detail.value?.id))
-const first=computed(()=>origin.value?'here':stops.value[0]),lastStop=computed(()=>stops.value.at(-1))
-const via=computed(()=>stops.value.slice(origin.value?0:1,-1))
-const available=computed(()=>sites.filter(p=>!stops.value.includes(p.id)))
+const routeProgress=computed(()=>line.value.distance?Math.round(distance.value/line.value.distance*100):0)
 // 建筑标签放在门前；自然景点的图标独立于实际停靠点。
 function anchor(p){
   const b=buildings.find(b=>b.id===p.id)
@@ -39,60 +42,44 @@ function anchor(p){
   if(p.id==='field')return project(campus.track[0],campus.track[1]+16)
   return project(p.x,p.z+(p.id==='hill'?-30:31))
 }
+const explorer=createExplorer(campus,{focus:object=>{
+  const place=object.site||places[object.id]
+  if(!place)return
+  pause();locked.value=false;detail.value=null;walkerPanel.value=false;interior.value=false;floorFocus.value=object.level?.floor||null
+  if(shell.value)shell.value.folded=true
+  nextTick(()=>{const point=anchor(place);map.fly(point.x,point.z-51,innerWidth<=760?2.7:1.75)})
+}})
+const object=computed(()=>explorer.selected.value)
+const objectParent=computed(()=>object.value&&explorer.getObjectInfo(object.value.parent))
+const facilityObjects=explorer.facilities
+const showDetail=computed(()=>Boolean(object.value))
+const tick=useCampusClock()
+const facilityIcons={shuttle:CarFront,shop:Store,parcel:Package}
+function facilityPoint(f){
+  const p=anchor(f.site)
+  return {x:p.x+28,z:p.z-25}
+}
 function translate(p){return 'translate('+p.x+' '+p.z+')'}
-let frame,last,stay=0
+let frame,last
 function pause(){playing.value=false;cancelAnimationFrame(frame)}
 function overview(){locked.value=false;map.fly()}
-function reset(){pause();distance.value=0;stay=0;detail.value=null;overview()}
+function reset(){pause();distance.value=0;stay=0;detail.value=null;walkerPanel.value=false;overview()}
 function setRoute(ids,from=null,mode='custom'){
-  reset();origin.value=from;stops.value=ids;kind.value=mode;input.value=''
+  const pending=ids.filter(id=>id!=='here')
+  const start=from || {site:pending[0]}
+  itinerary.setStops(pending,start,mode,mode==='custom'?pending.slice(1,-1):[])
+  input.value=''
 }
 function change(a,b,type='normal',from=null){
   if(a===b)return
-  const between=type==='scenic'?['hill','lake']:type==='visit'?['hall','class']:[]
-  const stops=[...between.filter(id=>id!==a&&id!==b),b]
-  if(!from?.site) setRoute(stops,from,type)
-  else setRoute([a,...stops],null,type)
+  if(from){setRoute([a,b],from,type);return}
+  if(type==='normal'||type==='scenic'||type==='visit')itinerary.change(a,b,type)
+  else setRoute([a,b],null,'custom')
 }
-// 切换终点时沿用行走进度。手动编辑起点则重新规划。
-function changeEnd(id){
-  if(distance.value>0||origin.value){
-    const here=world.value
-    if(here.site===id)return
-    setRoute(here.site?[here.site,id]:[id],here.site?null:here)
-  }else setRoute([first.value,...via.value.filter(v=>v!==id),id])
-}
-function selectMode(type){
-  const from=distance.value>0||origin.value?world.value:null
-  const a=from?(from.site||'here'):first.value
-  let b=lastStop.value
-  if(from?.site===b)b=nextDestination(sites,itineraries[type]?.stops||[],from.site,stops.value[0])
-  if(!b||a===b)b=nextDestination(sites,itineraries[type]?.stops||[],from?.site||a,stops.value[0])
-  change(a,b,type,from)
-}
-function addVia(id){
-  const resume=playing.value
-  if(distance.value>0||origin.value){
-    const route=continueRoute(stops.value,world.value,visited.value.map(p=>p.site))
-    const pending=route.stops.slice(0,-1).filter(stop=>stop!==id)
-    setRoute([...pending,id,route.stops.at(-1)],route.origin,kind.value)
-  }else setRoute([...stops.value.slice(0,-1),id,lastStop.value],origin.value,kind.value)
-  if(resume)toggle()
-}
-function removeVia(index){
-  const active=distance.value>0||origin.value
-  const ids=stops.value.slice()
-  const viaId=via.value[index]
-  const removeIndex=ids.indexOf(viaId)
-  if(removeIndex>=0)ids.splice(removeIndex,1)
-  else ids.splice(index+(origin.value?0:1),1)
-  const route=active?continueRoute(ids,world.value,visited.value.map(p=>p.site)):null
-  const next=route?.stops||ids
-  if(next.length===2&&next[0]===next[1])return
-  const resume=playing.value
-  setRoute(next,route?.origin??origin.value,kind.value)
-  if(resume)toggle()
-}
+function changeEnd(id){itinerary.changeEnd(id)}
+function selectMode(type){itinerary.selectMode(type)}
+function addVia(id){itinerary.addVia(id)}
+function removeVia(index){itinerary.removeVia(index)}
 // 经过路边地点短暂停留，继续执行下一段，直到路程全部完成。
 function walk(now){
   const dt=Math.max(0,Math.min(.12,(now-last)/1000))*speed.value
@@ -119,46 +106,63 @@ function toggle(){
   frame=requestAnimationFrame(walk)
 }
 function playTour(){
-  setRoute([...itineraries[tour.value].stops],null,'tour')
-  toggle()
+  itinerary.startTour(tour.value)
 }
 function focus(p){
-  pause();locked.value=false;detail.value=p;interior.value=false;input.value=''
-  if(innerWidth<=760)shell.value.folded=true
-  const point=anchor(p)
-  map.fly(point.x,point.z-53,innerWidth<=760?2.7:1.8)
+  if(p)selectSpatial(p.id)
 }
 // 到站后以刚抵达的地点为起点。途中改道则原地拆分当前路段，避免跳回初始校门。
 function destination(p){
-  const here=world.value
-  if(here.site===p.id)return
-  if(here.site)setRoute([here.site,p.id])
-  else setRoute([p.id],here)
-  toggle()
+  itinerary.goTo(p.id)
 }
 function follow(){
   if(locked.value){overview();return}
   locked.value=true
   map.fly(position.value.x,position.value.z-36,innerWidth<=760?2.8:1.55)
 }
-function explore(id){if(!map.dragged())focus(places[id])}
+function showWalker(){
+  detail.value=null;walkerPanel.value=true;locked.value=false
+  map.fly(position.value.x,position.value.z-46,innerWidth<=760?2.7:1.8)
+}
+function spatialId(id){return String(id).includes(':')?id:explorer.idOf(id)}
+function selectSpatial(id){
+  const target=spatialId(id)
+  if(!explorer.selectObject(target))return false
+  detail.value=null;input.value='';return true
+}
+function explore(id){if(!map.dragged())selectSpatial(id)}
+function closeDetail(){if(object.value?.parent)explorer.back();else explorer.clearSelection()}
+function returnToParent(){explorer.back()}
+function chooseChild(id){
+  if(id.startsWith(campus.key+':'))router.push({name:'campus',query:{...route.query,object:id}})
+  else selectSpatial(id)
+}
+function goToObject(){if(object.value?.site)destination(object.value.site)}
+function recommendTour(){
+  const key=object.value?.profile?.tour||'visit'
+  tour.value=key;itinerary.startTour(key,object.value?.site?.id)
+}
 function key(e){
   if(e.key!=='Escape')return
+  if(document.querySelector('.history-dialog[open]'))return
   if(input.value)input.value=''
-  else if(detail.value){detail.value=null;overview()}
+  else if(object.value)closeDetail()
+  else if(detail.value||walkerPanel.value){detail.value=null;walkerPanel.value=false;overview()}
   else pause()
 }
 watch(()=>shell.value?.folded,f=>{if(!f&&innerWidth<=760)detail.value=null})
 onMounted(()=>window.addEventListener('keydown',key))
 onBeforeUnmount(()=>{pause();window.removeEventListener('keydown',key)})
+watch(object,obj=>{if(obj)router.replace({query:{...route.query,object:obj.id}})})
+onMounted(()=>{if(typeof route.query.object==='string')selectSpatial(route.query.object)})
 </script>
 <template>
-  <MapShell ref="shell" :campus="campus" paper @zoom="map.magnify" @reset="overview">
+  <MapShell ref="shell" :campus="campus" :object-id="object?.id" :detail="showDetail" paper @zoom="map.magnify" @reset="overview">
     <svg ref="host" class="paper-map" :class="[season,{night}]" aria-label="绍兴大学轴测插画地图" @wheel.prevent="map.wheel" @pointerdown="map.down"
       @pointermove="map.move($event);if(map.dragged())locked=false" @pointerup="map.up" @pointercancel="map.up" @lostpointercapture="map.up" @pointerleave="map.up">
       <defs><marker id="arrowhead" markerWidth="14" markerHeight="14" markerUnits="userSpaceOnUse" refX="7" refY="7" orient="auto"><path d="M1 1L13 7L1 13L4 7Z" fill="#d24c28" stroke="white"/></marker></defs>
       <g :transform="map.transform.value">
-        <Illustration :campus="campus" :route="line.points" @explore="explore">
+        <Illustration :campus="campus" :route="line.points" :active="object?.site?.id" @explore="explore" @hover="id=>explorer.highlightObject(id?spatialId(id):null)">
         <g class="itinerary" stroke-linecap="round" stroke-linejoin="round" fill="none" pointer-events="none">
           <polyline :points="trace" stroke="#fffbed" stroke-width="12"/>
           <polyline :points="trace" stroke="#dd552e" stroke-width="6" stroke-dasharray="9 9" marker-mid="url(#arrowhead)" marker-end="url(#arrowhead)"/>
@@ -166,15 +170,19 @@ onBeforeUnmount(()=>{pause();window.removeEventListener('keydown',key)})
           <circle v-for="p in line.visits" :key="p.distance" :transform="translate(project(p.x,p.z))" r="7" :fill="p.distance<=distance?'#187e67':'#d95530'" stroke="#fff6de" stroke-width="3"/>
         </g>
         </Illustration>
-        <g v-for="p in sites" :key="p.id" class="spot" :class="{seen:visited.some(v=>v.site===p.id),here:current.id===p.id||detail?.id===p.id}"
+        <g v-for="f in facilityObjects" :key="f.id" class="service-pin" :class="{active:object?.id===f.id}"
+          :transform="translate(facilityPoint(f))" @click.stop="explore(f.id)" role="button" tabindex="0" :aria-label="'探索'+f.name" @keydown.enter.stop="explore(f.id)">
+          <circle r="23"/><component :is="facilityIcons[f.key]" x="-10" y="-13" width="20" height="20"/><text y="34" text-anchor="middle">{{f.name}}</text>
+        </g>
+        <g v-for="p in sites" :key="p.id" class="spot" :class="{seen:visited.some(v=>v.site===p.id),here:current.id===p.id||object?.site?.id===p.id}"
           :transform="translate(anchor(p))" @click="explore(p.id)" role="button" tabindex="0" :aria-label="'探索'+p.name" @keydown.enter="focus(p)" @keydown.space.prevent="focus(p)">
-          <ellipse v-if="current.id===p.id||detail?.id===p.id" class="site-glow" cy="-49" rx="75" ry="57" pointer-events="none"/>
+          <ellipse v-if="current.id===p.id||object?.site?.id===p.id" class="site-glow" cy="-49" rx="75" ry="57" pointer-events="none"/>
           <g :transform="p.id!=='gate'&&Math.hypot(anchor(p).x-position.x,anchor(p).z-position.z+25)<55?'translate(0 55)':''">
             <rect :x="-p.name.length*8-10" y="-14" :width="20+p.name.length*16" height="28" rx="10"/>
             <text y="5.5" font-size="16" font-weight="bold" text-anchor="middle">{{p.name}}</text>
           </g>
         </g>
-        <Walker :position="position" :character="characters[avatar]" :moving="playing" :stride="playing?Math.sin(distance/4):0"/>
+        <Walker :position="position" :character="characters[avatar]" :moving="playing" :stride="playing?Math.sin(distance/4):0" @click="showWalker"/>
       </g>
     </svg>
     <div class="glass scenery">
@@ -184,6 +192,7 @@ onBeforeUnmount(()=>{pause();window.removeEventListener('keydown',key)})
     </div>
     <template #panel>
       <div class="row"><h2>{{campus.name}}漫游</h2><small>{{campus.reference}} · {{sites.length}} 个地点</small></div>
+      <div class="map-hint"><Info :size="14"/> 点击建筑、地点或人物查看详情</div>
       <form class="search-place" @submit.prevent="results.length&&focus(results[0])">
         <Search :size="17"/><input v-model="input" placeholder="搜索地点，如图书馆" aria-label="搜索地点"/>
         <button v-if="input" type="button" title="清空搜索" @click="input=''"><X/></button>
@@ -200,11 +209,11 @@ onBeforeUnmount(()=>{pause();window.removeEventListener('keydown',key)})
         <label>终<select aria-label="终点" :value="lastStop" @change="changeEnd($event.target.value)">
           <option v-for="p in sites" :key="p.id" :value="p.id" :disabled="p.id===(distance>0?world.site:first)">{{p.name}}</option>
         </select></label>
-        <button title="交换起终点" :disabled="!!origin" @click="setRoute([...stops].reverse())"><ArrowUpDown/></button>
+        <button title="交换起终点" :disabled="!!origin" @click="itinerary.reverse()"><ArrowUpDown/></button>
       </div>
       <div class="segments"><button v-for="(name,id) in modes" :key="id" :class="{chosen:id===kind}" @click="selectMode(id)">{{name}}</button></div>
       <div class="waypoints">
-        <button v-for="(id,i) in via" :key="i" :disabled="first===lastStop&&via.length===1" @click="removeVia(i)">{{places[id].name}}<X/></button>
+        <button v-for="(id,i) in via" :key="i" :disabled="world.site===lastStop&&via.length===1" @click="removeVia(i)">{{places[id].name}}<X/></button>
         <select aria-label="添加途经点" value="" :disabled="!available.length" @change="addVia($event.target.value);$event.target.value=''">
           <option value="" disabled>＋ 添加途经点</option><option v-for="p in available" :key="p.id" :value="p.id">{{p.name}}</option>
         </select>
@@ -233,23 +242,44 @@ onBeforeUnmount(()=>{pause();window.removeEventListener('keydown',key)})
       </ol>
     </template>
     <template #tools><button title="跟随人物" :class="{following:locked}" @click="follow"><LocateFixed/></button></template>
-    <article v-if="detail" class="glass place-card">
-      <div class="row"><h2>{{detail.name}}</h2><button title="关闭介绍" @click="detail=null;overview()"><X/></button></div>
-
-      <div class="postcard" v-if="block">
-        <svg :key="block.id" viewBox="-130 -135 260 195" role="img" :aria-label="block.name+'插画'"><PaperBuilding :block="block"/></svg>
-        <small>{{block.category}} · {{block.floors}} 层</small>
-        <button @click="interior=!interior">{{interior?'收起':'查看'}}空间示意</button>
-      </div>
-      <div class="room-plan" v-if="interior&&block">
-        <span>入口大厅</span><span>{{block.type}}区</span><span>楼梯</span><span>共享走廊</span>
-      </div>
-      <p>{{detail.story}}</p>
-      <div class="row">
-        <button :disabled="detail.id===lastStop" @click="change(detail.id,lastStop)">设为起点</button>
-        <button :disabled="!available.some(p=>p.id===detail.id)" @click="addVia(detail.id)">加途经</button>
-        <button class="primary" :disabled="world.site===detail.id" @click="destination(detail)"><Footprints/>{{world.site===detail.id?'已抵达':'走到这里'}}</button>
-      </div>
+    <SpatialPanel v-if="object" :title="object.type==='floor'?object.room:object.name"
+      :category="object.type==='building'?'校园建筑 / 楼宇档案':object.type==='floor'?'建筑楼层 / 空间分区':object.type==='device'?'数字孪生 / 设备档案':object.type==='facility'?'校园服务 / 设施导览':object.type==='road'?'校园道路 / 步行路网':'校园地点 / 导览信息'"
+      :back-label="object.parent?'返回 '+objectParent?.name:''" :locate="true" @close="closeDetail" @back="returnToParent" @locate="explorer.focusObject(object.id)">
+      <template v-if="object.type==='building'||object.type==='floor'">
+        <div class="guide-object-hero">
+          <svg viewBox="-130 -135 260 195" role="img" :aria-label="object.building.name+'空间插画'"><PaperBuilding :block="object.building" :detailed="campus.key==='nanshan'"/></svg>
+          <div><small>{{object.building.category}} · {{object.building.type}}</small><p>{{object.profile.tip}}</p></div>
+        </div>
+        <BuildingDetail :object="object" :tick="tick" :paper="true" @select="chooseChild"/>
+      </template>
+      <section v-else-if="object.type==='facility'||object.type==='poi'" class="place-explorer">
+        <div class="explorer-kpis"><div><small>推荐停留</small><b>{{object.profile?.stay||'8–12 分钟'}}</b></div><div><small>开放时间</small><b>{{object.profile?.hours||'全天开放 · 示意'}}</b></div><div><small>所属区域</small><b>{{object.site.name}}</b></div></div>
+        <div class="explorer-story"><MapPinned/><p>{{object.profile?.tip||object.site.story}}</p></div>
+        <div v-if="object.profile?.service" class="service-summary"><component :is="facilityIcons[object.key]"/>{{object.profile.service}} <span>校园服务 · 示意</span></div>
+        <div class="detail-actions">
+          <button :disabled="world.site===object.site.id" @click="goToObject"><Footprints/>{{world.site===object.site.id?'已抵达':'走到这里'}}</button>
+          <button @click="recommendTour"><Route/>规划推荐路线</button>
+          <button class="primary" @click="selectSpatial(object.site.id)"><LocateFixed/>查看周边</button>
+        </div>
+      </section>
+      <section v-else-if="object.type==='road'" class="place-explorer">
+        <div class="explorer-kpis"><div><small>路段长度</small><b>{{object.meters}} 米</b></div><div><small>步行耗时</small><b>{{Math.max(1,Math.ceil(object.meters/70))}} 分钟</b></div><div><small>路段属性</small><b>人行支路</b></div></div>
+        <div class="explorer-story"><Route/><p>{{object.segment}}。长度依据示意校园路网估算，请勿用于现场导航。</p></div>
+        <div class="detail-actions"><button @click="selectSpatial(explorer.idOf(object.ends[0]))"><MapPin/>定位起点</button><button class="primary" @click="selectSpatial(explorer.idOf(object.ends[1]))"><MapPin/>定位终点</button></div>
+      </section>
+      <section v-else class="place-explorer">
+        <div class="explorer-story"><UsersRound/><p>{{object.type==='device'?'设备详情在 3D 园区视图中继续查看。':object.site?.story||'沿路探索地点，点击下方入口进入对应地图。'}}</p></div>
+        <button class="primary bridge-action" @click="chooseChild(object.id)"><MapPin/>在 3D 智慧园区打开对象 <ArrowUpRight/></button>
+      </section>
+      <small class="guide-demo-note">校园位置、开放时间、分区与业务读数均为演示数据</small>
+    </SpatialPanel>
+    <article v-else-if="walkerPanel" class="glass place-card walker-card" @click.stop>
+      <div class="detail-header"><div><small class="detail-eyebrow">导览人物 · {{characters[avatar].name}}</small><h2>{{playing?'正在行走':'已暂停'}}</h2></div><button class="icon-close" title="关闭人物信息" @click="walkerPanel=false;overview()"><X/></button></div>
+      <div class="walker-hero"><div class="walker-avatar" :style="{'--shirt':characters[avatar].shirt,'--hat':characters[avatar].hat}">●</div><div><b>{{current.name}}</b><small>{{done?'已完成本次路线':'正在前往下一站'}}</small></div><strong>{{routeProgress}}%</strong></div>
+      <div class="progress-track"><i :style="{width:routeProgress+'%'}"></i></div>
+      <div class="walker-stats"><span><MapPin :size="14"/>已到 {{visited.length}} / {{line.visits.length}} 站</span><span><Footprints :size="14"/>剩余 {{Math.max(0,Math.round(line.meters-distance*campus.scale))}} m</span></div>
+      <p>{{current.story}}</p>
+      <div class="detail-actions"><button class="primary" @click="toggle"><Pause v-if="playing" :size="15"/><Play v-else :size="15"/>{{playing?'暂停行走':done?'重新行走':'继续行走'}}</button><button @click="follow"><LocateFixed :size="15"/>跟随镜头</button></div>
     </article>
     <div v-else-if="shell?.folded" class="glass mini-trip">
       <button @click="toggle"><Pause v-if="playing"/><Play v-else/>{{label}}</button>
@@ -263,12 +293,21 @@ onBeforeUnmount(()=>{pause();window.removeEventListener('keydown',key)})
   .paper-map {display:block;width:100%;height:100%;cursor:grab;touch-action:none;user-select:none;background:#d5e492}
   .paper-map:active {cursor:grabbing}
   .spot {cursor:pointer}
+  .service-pin {cursor:pointer;transform-box:fill-box;transform-origin:center;transition:filter .2s,scale .2s}
+  .service-pin circle {fill:#fff8db;stroke:#307964;stroke-width:2.5;filter:drop-shadow(0 3px 4px #344b3144)}
+  .service-pin svg {color:#1a826d;overflow:visible}
+  .service-pin text {font-size:12px;fill:#315b4d;paint-order:stroke;stroke:#fff9e6;stroke-width:5px;stroke-linejoin:round;font-weight:700}
+  .service-pin:hover,.service-pin.active {scale:1.08;filter:drop-shadow(0 0 5px #ef9b34)}
   .site-glow {stroke:#ffbc42;fill:#ffda5426;stroke-width:5;stroke-dasharray:10 9;filter:drop-shadow(0 0 4px white)}
   .spot g rect {stroke:#9b7853;stroke-width:1.7;fill:#fff9dc}
   .spot text {fill:#543f32}
   .spot.seen g rect {fill:#237761;stroke:white;stroke-width:3}
   .spot.seen text,.spot:hover text,.spot.here text {fill:white}
   .spot.here g rect,.spot:hover g rect {fill:#d65c30;stroke:white;stroke-width:3}
+  .spot {transition:filter .2s,transform .2s}
+  .spot:hover {filter:drop-shadow(0 3px 4px #3a604a55)}
+  .map-hint {display:flex;align-items:center;gap:6px;padding:7px 9px;margin:11px 0 3px;border:1px solid #4d927e44;border-radius:8px;background:linear-gradient(90deg,#eaf3d2,#fff8e6);color:#4b7565;font-size:11px}
+  .map-hint svg {color:#16816b;flex:none}
   .compass {position:absolute;top:20px;right:20px;font-size:14px;font-weight:700;text-align:center;color:#285747;pointer-events:none}
   .compass svg {width:58px;display:block;fill:#285747}
   .compass circle {fill:#fffbe8a8;stroke:#285747}
@@ -296,15 +335,52 @@ onBeforeUnmount(()=>{pause();window.removeEventListener('keydown',key)})
   .past b,.following {color:white;background:var(--accent)}
   .stops svg {margin-left:auto;color:var(--quiet);width:15px}
   p {line-height:1.75;font-size:13px;color:var(--quiet);margin:8px 0}
-  .place-card,.mini-trip {position:absolute;bottom:43px;right:30px;width:min(330px,94%);padding:18px}
-  .place-card .primary {width:44%}
+  .place-card,.mini-trip {position:absolute;bottom:43px;right:30px;width:min(380px,94%);padding:18px}
+  .place-card .primary {width:auto;flex:1}
   .place-card{max-height:calc(100% - 120px);overflow:auto}
-  .postcard{display:grid;grid-template-columns:1fr 1fr;align-items:center;margin:8px 0}
+  .detail-header {display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+  .detail-header h2 {margin:3px 0 0;font-size:20px}
+  .detail-eyebrow {display:block;color:#16816b;text-transform:uppercase;letter-spacing:.08em;font-size:10px;font-weight:700}
+  .icon-close {width:28px;height:28px;border-radius:8px;background:#427d6511}
+  .icon-close svg {width:15px;height:15px}
+  .status-line {display:flex;align-items:center;gap:6px;margin:9px 0 12px;color:#437261;font-size:12px}
+  .status-line small {display:flex;align-items:center;gap:4px}
+  .status-line small svg {width:13px;height:13px}
+  .status-rule {flex:1;height:1px;background:#b0b29270}
+  .status-dot {width:8px;height:8px;border-radius:99px;background:#22a778;box-shadow:0 0 0 4px #22a77822}
+  .status-dot.warn {background:#e79336;box-shadow:0 0 0 4px #e7933622}
+  .detail-metrics {display:grid;grid-template-columns:repeat(3,1fr);gap:7px;margin:5px 0 12px}
+  .detail-metrics div {padding:9px 8px;border-radius:9px;background:linear-gradient(135deg,#f2f5df,#fff8e9);border:1px solid #b0b29255}
+  .detail-metrics small,.detail-metrics b {display:block}
+  .detail-metrics small {font-size:10px;color:#739082}
+  .detail-metrics b {margin-top:3px;color:#267560;font-size:14px}
+  .postcard{display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:10px;margin:8px 0}
   .postcard svg{width:100%;grid-row:span 2;background:#dde9cd;border-radius:12px}
-  .postcard small{text-align:center}
-  .postcard button{font-size:13px;color:var(--accent)}
-  .room-plan{display:grid;grid-template-columns:1fr 1fr;gap:3px;font-size:12px}
-  .room-plan span{padding:7px;background:#e3ebdf;text-align:center;border:1px solid var(--rim)}
+  .detail-copy small {display:block;color:#66857a;font-size:11px}
+  .detail-copy p {font-size:12px;line-height:1.55;margin:7px 0;color:#57756e}
+  .link-button {font-size:12px;color:#11745f;background:#eaf3d2;border-radius:7px;padding:6px 8px}
+  .room-plan {display:grid;grid-template-columns:repeat(3,1fr);gap:5px;margin:4px 0 12px}
+  .room-plan button {display:block;text-align:left;padding:7px;border-radius:8px;background:#edf2df;border:1px solid #b0b29270;color:#365f53}
+  .room-plan button.active {background:#d7ecdd;border-color:#329878;box-shadow:inset 0 0 0 1px #329878}
+  .room-plan b,.room-plan small {display:block}
+  .room-plan b {font-size:12px}.room-plan small {font-size:10px;margin-top:3px;color:#6b887c}
+  .detail-chart {padding:10px 10px 8px;margin:2px 0 12px;border-radius:9px;background:#f2f5df;border:1px solid #b0b29255}
+  .detail-chart .row {font-size:11px;color:#4f7466}.detail-chart .row small {font-size:10px}
+  .chart-bars {height:48px;display:flex;align-items:end;gap:7px;margin-top:9px;padding:0 5px;border-bottom:1px solid #b0b29270;background:repeating-linear-gradient(to bottom,transparent 0 15px,#d6dfc4 16px)}
+  .chart-bars i {display:block;flex:1;border-radius:4px 4px 0 0;background:linear-gradient(#2ea986,#7cc8a1);min-height:7px}
+  .chart-axis {display:flex;justify-content:space-between;margin-top:4px}.chart-axis small {font-size:9px}
+  .poi-story {display:flex;gap:7px;align-items:flex-start;margin:4px 0 13px}.poi-story svg {color:#16816b;flex:none;margin-top:3px}.poi-story p {margin:0}
+  .detail-actions {display:flex;gap:6px;flex-wrap:wrap}.detail-actions button {padding:8px 9px;border:1px solid #b0b29270;border-radius:8px;background:#fff9ea;color:#447263;font-size:11px}.detail-actions button:disabled {opacity:.5}.detail-actions button.primary {border:0;background:#147a63;color:white!important}
+  .walker-hero {display:grid;grid-template-columns:42px 1fr auto;align-items:center;gap:10px;padding:11px;border-radius:11px;background:linear-gradient(135deg,#eaf3d2,#fff8e6);border:1px solid #b0b29255}
+  .walker-avatar {display:grid;place-items:center;width:38px;height:38px;border-radius:50%;color:var(--hat);background:var(--shirt);font-size:22px;box-shadow:0 0 0 5px #16816b18}
+  .walker-hero b,.walker-hero small {display:block}.walker-hero b {font-size:13px;color:#376b5b}.walker-hero small {font-size:10px;margin-top:3px;color:#6e8a7e}.walker-hero strong {font-size:18px;color:#16816b}
+  .progress-track {height:7px;background:#dce6cf;border-radius:99px;margin:12px 0 9px;overflow:hidden}.progress-track i {display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#1d8b70,#62c09b);transition:width .3s}
+  .walker-stats {display:flex;justify-content:space-between;gap:8px;color:#5a7a6d;font-size:10px}.walker-stats span {display:flex;align-items:center;gap:4px}.walker-stats svg {color:#16816b}
+  .guide-object-hero{display:grid;grid-template-columns:114px 1fr;gap:10px;align-items:center;margin:-3px 0 13px;padding:8px;border:1px solid #b0b29255;border-radius:11px;background:linear-gradient(140deg,#e4ebd5,#fff9e9)}
+  .guide-object-hero svg{width:114px;height:91px;border-radius:8px;background:linear-gradient(#cee2d1,#e8eed3)}
+  .guide-object-hero small{font-size:10px;color:#588071}.guide-object-hero p{font-size:11px;line-height:1.6;color:#4e6d60;margin:5px 0}
+  .place-explorer{color:#527268}.explorer-kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:2px 0 12px}.explorer-kpis>div{min-width:0;padding:9px 8px;border:1px solid #b0b29255;border-radius:9px;background:linear-gradient(135deg,#edf2dc,#fff9e9)}.explorer-kpis small,.explorer-kpis b{display:block}.explorer-kpis small{font-size:9px}.explorer-kpis b{margin-top:4px;color:#286c58;font-size:12px;line-height:1.4}
+  .explorer-story{display:flex;gap:9px;align-items:flex-start;padding:12px;border-radius:9px;background:#e8efd9;color:#416f5e}.explorer-story svg{width:17px;height:17px;flex:none;color:#178368}.explorer-story p{font-size:12px;line-height:1.8;color:#496f5f;margin:0}.service-summary{display:flex;align-items:center;gap:7px;padding:10px 2px;color:#27735c;font-size:12px}.service-summary>svg{width:17px;height:17px}.service-summary span{margin-left:auto;color:#789083;font-size:10px}.guide-demo-note{display:block;margin-top:12px;font-size:10px}
   .waypoints,.scenery{display:flex;flex-wrap:wrap;gap:5px}
   .waypoints button,.waypoints select{background:var(--wash);font-size:12px;border-radius:6px;padding:6px}
   .waypoints svg{width:12px;height:12px}
@@ -318,7 +394,7 @@ onBeforeUnmount(()=>{pause();window.removeEventListener('keydown',key)})
   @media(max-width:760px){.scenery{top:10px;right:7px;padding:4px 6px;font-size:12px}.scenery select{font-size:12px}}
   .mini-trip {display:flex;justify-content:space-between;align-items:center}
   @media(max-width:760px){
-    .place-card,.mini-trip {bottom:32px;right:50%;transform:translateX(50%)}
+    .place-card,.mini-trip {bottom:32px;right:50%;transform:translateX(50%);width:min(380px,calc(100% - 24px))}
     .compass {right:8px;top:8px}
     .compass svg {width:42px}
   }
