@@ -1,11 +1,13 @@
 <script setup>
 import { onMounted,onBeforeUnmount,ref } from 'vue'
-import { useRoute } from 'vue-router'
+import { campusNames } from './campus-data.js'
+import { useRoute,useRouter } from 'vue-router'
 import { ArrowLeft,Box,Map,Maximize,Minimize,Landmark,Plus,Minus,Scan,PanelLeft } from 'lucide-vue-next'
 import './maps.scss'
-defineProps({paper:Boolean})
+defineProps({paper:Boolean,campus:Object})
 defineEmits(['zoom','reset'])
-const route=useRoute()
+const route=useRoute(),router=useRouter()
+function switchCampus(campus){router.push({name:route.name,query:{...route.query,campus}})}
 const full=ref(false), warning=ref('')
 const folded=ref(window.innerWidth<=760)
 const sync=()=>{full.value=!!document.fullscreenElement}
@@ -23,9 +25,11 @@ defineExpose({folded})
 <template>
   <main class="atlas" :class="{paper,folded}">
     <header>
-      <div class="map-brand"><Landmark :size="29"/><strong>绍兴大学</strong><span>数字校园</span></div>
+      <div class="map-brand"><Landmark :size="29"/><strong>绍兴大学</strong><select :value="campus.key" aria-label="切换校区" @change="switchCampus($event.target.value)">
+          <option v-for="(name,key) in campusNames" :key="key" :value="key">{{name}}校区</option>
+        </select></div>
       <nav>
-        <router-link v-for="(label,key) in {campus:'3D 智慧园区',guide:'手绘导览'}" :key="key" :to="{name:key,query:route.query}">
+        <router-link v-for="(label,key) in {campus:'3D 智慧园区',guide:'2.5D 导览'}" :key="key" :to="{name:key,query:route.query}">
           <component :is="key==='campus'?Box:Map" :size="17"/>{{label}}
         </router-link>
       </nav>
@@ -42,7 +46,7 @@ defineExpose({folded})
         <button title="缩小" @click="$emit('zoom',.8)"><Minus/></button>
         <button title="全景复位" @click="$emit('reset')"><Scan/></button>
       </div>
-      <small class="map-source">{{paper?'插画示意 · 距离为估算值，请勿用于实地导航':'模拟数据 · 建筑尺寸、结构及设备位置均为示意'}}</small>
+      <small class="map-source">{{campus.name}} · {{campus.reference}} · {{paper?'插画示意 · 距离为估算值，请勿用于实地导航':'模拟数据 · 建筑尺寸、结构及设备位置均为示意'}}</small>
     </section>
   </main>
 </template>

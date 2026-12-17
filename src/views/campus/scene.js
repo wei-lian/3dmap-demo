@@ -1,16 +1,15 @@
 import * as T from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-import { buildings,streets } from './campus-data.js'
 import { model,landscape,rise } from './models.js'
 
 // 移动车辆、行人及管线脉冲分别跟随可见图层。
-function traffic(roads,pipes) {
+function traffic(roads,pipes,streets) {
   const actors=[]
   const part=(parent,material,w,h,d,x,y,z)=>{
     const m=new T.Mesh(new T.BoxGeometry(w,h,d),new T.MeshBasicMaterial({color:material}))
     m.position.set(x,y,z);parent.add(m);return m
   }
-  streets.forEach(([[x,z],[u,v]],i)=>{
+  streets.filter(([[x,z],[u,v]])=>Math.hypot(u-x,v-z)>70).forEach(([[x,z],[u,v]],i)=>{
     for(let j=0;j<6;j++){
       const group=new T.Group(),car=j<2,pulse=j>3
       if(pulse) part(group,'#f4feff',24,4,4,0,5,0)
@@ -23,13 +22,13 @@ function traffic(roads,pipes) {
         part(group,'#ffdbb4',3,3,3,0,11,0)
         for (const s of [-1,1]) part(group,'#172e50',1,4,1,0,4,s)
       }
-      const sign=j%2?1:-1, length=u-x+v-z
-      group.rotation.y=(sign>0?0:Math.PI)-(x===u?Math.PI/2:0)
+      const sign=j%2?1:-1, length=Math.hypot(u-x,v-z)
+      group.rotation.y=(sign>0?0:Math.PI)-Math.atan2(v-z,u-x)
       ;(pulse?pipes:roads).add(group)
       actors.push(time=>{
         const fraction=(time*(pulse?90:car?42:12)/length+(i*7+j*13)*.173)%1
         const t=sign>0?fraction:1-fraction,offset=pulse?0:sign*(car?6:15)
-        group.position.set(x+(u-x)*t+(x===u?-offset:0),0,z+(v-z)*t+(z===v?offset:0))
+        group.position.set(x+(u-x)*t+-(v-z)*offset/length,0,z+(v-z)*t+(u-x)*offset/length)
         if(!car&&!pulse) group.children.slice(2).forEach((leg,k)=>{leg.rotation.z=Math.sin(time*8+k*Math.PI)*.65})
       })
     }
@@ -68,7 +67,7 @@ function atmosphere(scene) {
   }
 }
 
-export function createScene(host,state,select,cancelFlight) {
+export function createScene(host,state,select,cancelFlight,campus,inspect,selectFloor) {
   const renderer=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance'})
   const canvas=renderer.domElement
   host.append(canvas)
@@ -76,9 +75,10 @@ export function createScene(host,state,select,cancelFlight) {
   const controls=new OrbitControls(camera,canvas)
   controls.minPolarAngle=.15;controls.maxPolarAngle=1.38
   controls.minDistance=180;controls.maxDistance=3300;controls.autoRotateSpeed=.85
-  const {roads,pipes}=landscape(scene), updateWeather=atmosphere(scene),move=traffic(roads,pipes)
+  const {buildings,streets}=campus
+  const {roads,pipes,context}=landscape(scene,campus),updateWeather=atmosphere(scene),move=traffic(roads,pipes,streets)
   const blocks=buildings.map(b=>model(b,scene))
-  const center=new T.Vector3(600,18,425), offset=new T.Vector3(425,940,1330)
+  const center=new T.Vector3(570,13,462), offset=new T.Vector3(425,940,1330)
   let flight,frame,last=0,time=0,down,width,height,compact
 
   // 画面偏移为操作面板留出空间，保持镜头目标和点击拾取一致。
@@ -89,16 +89,31 @@ export function createScene(host,state,select,cancelFlight) {
     renderer.setSize(width,height)
     camera.setViewOffset(width,height,-left/2,0,width,height)
     camera.updateProjectionMatrix()
-    offset.set(390,1000,1270).setLength(Math.min(3230,Math.max(1440,1840*height/(width-left-70))))
+    offset.set(430,1050,1240).setLength(Math.min(3230,Math.max(1370,1610*height/(width-left-45))))
   }
   function fly(target,eye,instant=false){
     flight={target,eye,from:camera.position.clone(),origin:controls.target.clone(),progress:instant?1:0}
   }
-  function home(instant=false){fly(center,center.clone().add(offset),instant)}
+  function home(instant=false){
+    fly(center,center.clone().add(offset),instant)
+  }
+  // 预设视角不改变当前选择，建筑剖面使用近距离视角。
+  function viewpoint(name){
+    const target=controls.target.clone()
+    const eye={top:[0,1,.16],east:[1,.71,.08],south:[0,.48,1],west:[-1,.68,.22]}[name]
+    const distance=state.selected?Math.max(505,controls.getDistance()):offset.length()
+    fly(target,target.clone().add(new T.Vector3(...eye).setLength(distance)))
+  }
+  function pan(enabled){
+    controls.mouseButtons.LEFT=enabled?T.MOUSE.PAN:T.MOUSE.ROTATE
+    controls.mouseButtons.RIGHT=enabled?T.MOUSE.ROTATE:T.MOUSE.PAN
+    controls.touches.ONE=enabled?T.TOUCH.PAN:T.TOUCH.ROTATE
+    controls.screenSpacePanning=false
+  }
   function focus(b){
     const target=new T.Vector3(b.x,b.floors*rise*.5,b.center)
-    const length=Math.max(490,b.floors*90,b.w*2.45)*(compact?Math.max(1,height/width*.78):1)
-    fly(target,target.clone().add(new T.Vector3(.45,.59,1).setLength(length)))
+    const length=Math.max(415,b.floors*83,b.w*2.55)*(compact?Math.max(1,height/width*.78):1)
+    fly(target,target.clone().add(new T.Vector3(.34,.45,1).setLength(length)))
   }
   function zoom(factor){
     flight=null
@@ -111,21 +126,44 @@ export function createScene(host,state,select,cancelFlight) {
     if(!down || Math.hypot(e.clientX-down[0],e.clientY-down[1])>5 || !state.layers.buildings)return
     const rect=canvas.getBoundingClientRect()
     ray.setFromCamera(new T.Vector2((e.clientX-rect.left)/width*2-1,1-(e.clientY-rect.top)/height*2),camera)
-    const hit=ray.intersectObjects(blocks.map(m=>m.shell.visible?m.shell:m.interior))[0]
+    const visible=[]
+    for(const m of blocks)if(m.root.visible){
+      m.root.traverseVisible(obj=>{if(obj.isMesh)visible.push(obj)})
+    }
+    const hit=ray.intersectObjects(visible,false)[0]
     const choice=blocks.find(m=>m.root.getObjectById(hit?.object.id))
-    if(choice)select(choice.b)
+    if(!choice)return
+    if(state.selected===choice.b.id){
+      const machine=choice.machines.find(m=>m.unit.getObjectById(hit.object.id))
+      if(machine && state.layers.devices){
+        if(!state.floor)selectFloor(machine.dev.floor)
+        inspect(machine.dev)
+        return
+      }
+      const i=choice.decks.findIndex(d=>d.getObjectById(hit.object.id))
+      if(i>=0)selectFloor(i+1)
+    }else select(choice.b)
   })
   controls.addEventListener('start',()=>{flight=null;cancelFlight()})
   resize();home(true)
   const observer=new ResizeObserver(resize);observer.observe(host)
   const pos=new T.Vector3()
   // 将真实世界坐标投影到按钮，设备标签紧跟当前楼板。
+  const occupied=[]
   function project(id,x,y,z){
     const label=host.querySelector('[data-mark="'+id+'"]')
     if(!label)return
     pos.set(x,y,z).project(camera)
     label.hidden=pos.z>1 || pos.z< -1
-    label.style.transform='translate('+Math.round((1+pos.x)*width/2)+'px,'+Math.round((1-pos.y)*height/2)+'px) translate(-50%,-100%)'
+    const px=Math.round((1+pos.x)*width/2)
+    let py=Math.round((1-pos.y)*height/2)
+    if(!label.hidden && !state.selected){
+      const half=(label.offsetWidth||86)/2
+      const step=compact?26:34
+      for(let i=0;i<8&&occupied.some(p=>Math.abs(p.x-px)<p.half+half+3&&Math.abs(p.y-py)<step);i++)py-=step
+      occupied.push({x:px,y:py,half})
+    }
+    label.style.transform='translate('+px+'px,'+py+'px) translate(-50%,-100%)'
   }
   function render(now){
     frame=requestAnimationFrame(render)
@@ -143,20 +181,27 @@ export function createScene(host,state,select,cancelFlight) {
     controls.update(dt);camera.updateMatrixWorld()
     roads.visible=state.layers.roads;pipes.visible=state.layers.pipes
     move(time);updateWeather(state.day,state.weather,state.motion?dt:0)
+    occupied.length=0
     for(const m of blocks){
       const {b}=m,selected=state.selected===b.id
-      m.root.visible=state.layers.buildings
+      m.root.visible=state.layers.buildings&&(!state.selected||selected)
+      context.visible=state.layers.buildings&&!state.selected
       m.open=state.motion?T.MathUtils.damp(m.open||0,+selected,5,dt):+selected
       m.shell.visible=m.open<.32;m.interior.visible=!m.shell.visible
       m.accent.color.set(state.color(b))
       m.shell.children.filter(c=>c.isInstancedMesh&&!c.material.isMeshBasicMaterial).forEach(c=>{
         c.material.color.set(state.mode==='status'&&state.color(b)==='#5bcaff'?'#ffffff':state.color(b))
       })
-      if(m.interior.visible){
-        m.decks.forEach((deck,i)=>{deck.position.y=i*(20+(rise-20)*m.open)})
+      if(m.interior.visible && selected){
+        m.decks.forEach((deck,i)=>{
+          deck.position.y=i*(14+(rise-14)*m.open)
+          deck.visible=!state.floor||state.floor===i+1
+          if(!state.floor)project('floor-'+(i+1),b.x,deck.position.y+18,b.center+b.d*.42)
+        })
         for(const {dev,deck,unit} of m.machines){
           unit.visible=state.layers.devices
-          if(unit.visible)project(dev.id,b.x+dev.x,deck.position.y+21,b.center+dev.z)
+          unit.scale.setScalar(dev.id===state.activeDevice?1.26:1)
+          if(unit.visible&&deck.visible&&state.floor)project(dev.id,b.x+dev.x*1.42,deck.position.y+25,b.center+dev.z)
         }
       }
       project(b.id,b.x,m.top+8,b.center)
@@ -171,5 +216,10 @@ export function createScene(host,state,select,cancelFlight) {
     })
     renderer.dispose();canvas.remove()
   }
-  return {home,focus,zoom,resize,destroy}
+  function floor(b,n){
+    if(!n)return focus(b)
+    const target=new T.Vector3(b.x,(n-1)*rise+10,b.center)
+    fly(target,target.clone().add(new T.Vector3(.22,1,.88).setLength(Math.max(260,b.w*1.95,compact?410:0))))
+  }
+  return {home,focus,zoom,resize,destroy,viewpoint,pan,floor}
 }

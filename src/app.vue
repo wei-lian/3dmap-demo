@@ -62,7 +62,7 @@ onBeforeUnmount(() => { sequence++; controller?.abort(); clearInterval(clock); c
 </script>
 
 <template>
-  <router-view v-if="route.meta.map"/>
+  <router-view v-if="route.meta.map" :key="route.name + '-' + route.query.campus"/>
   <main v-else class="dashboard" :class="{ 'motion-disabled': !motion.enabled.value, 'motion-paused': !motion.active.value }" :aria-busy="loading">
     <ScreenHeader :year="year" :date="date" :enabled="motion.enabled.value" :loading="loading" :fullscreen="fullscreen" :active="String(route.name || 'overview')" @update:year="changeYear" @toggle-motion="motion.enabled.value = !motion.enabled.value" @fullscreen="toggleFullscreen" @refresh="refresh()" @navigate="navigate"/>
     <div v-if="error" class="screen-error" role="alert">{{ error }}<button :disabled="loading" @click="refresh()">{{ loading ? '加载中…' : '重新加载' }}</button><button @click="error = ''">关闭</button></div>

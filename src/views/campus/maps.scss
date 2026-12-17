@@ -62,3 +62,13 @@
     .map-tools button:last-child {border-top:none;border-left:1px solid var(--rim)}
   }
 }
+
+
+.atlas .map-brand select{font-weight:600;color:var(--tint);padding:8px 6px}
+@media(max-width:1040px){.atlas .map-brand strong{display:none}}
+@media(max-width:760px){
+  .atlas .map-brand svg,.atlas header nav svg{display:none}
+  .atlas .map-brand select{font-size:12px;padding:6px 2px}
+  .atlas header nav a{font-size:12px;padding:8px}
+  .atlas .map-source{font-size:9px}
+}

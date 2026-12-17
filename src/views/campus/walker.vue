@@ -1,5 +1,5 @@
 <script setup>
-defineProps({position:Object,moving:Boolean,stride:Number})
+defineProps({position:Object,moving:Boolean,stride:Number,character:Object})
 </script>
 <template>
   <g class="walker" :transform="'translate('+position.x+' '+position.z+')'" pointer-events="none">
@@ -9,7 +9,7 @@ defineProps({position:Object,moving:Boolean,stride:Number})
         <path d="M0 0V12" stroke="#384966" stroke-width="7"/>
         <path d="M-3 8L4 8Q11 12 6 15H-3Z" fill="#fff8df"/>
       </g>
-      <path d="M-10-32Q0-40 10-32L11-13Q0-8-11-13Z" fill="#e75332"/>
+      <path d="M-10-32Q0-40 10-32L11-13Q0-8-11-13Z" :fill="character.shirt"/>
       <path v-for="s in [-1,1]" :key="s" d="M0 0V12" :transform="'translate('+(position.dx?0:s*11)+' -29) rotate('+(position.dx?-stride*s*40:-s*19)+')'" stroke="#f6be83" stroke-width="6"/>
       <circle cy="-45" r="17" fill="#ffcf98"/>
       <path d="M-16-38Q-24-54-10-60Q9-69 17-50Q1-56-4-46L-9-47V-37Z" fill="#533b34"/>
@@ -18,7 +18,7 @@ defineProps({position:Object,moving:Boolean,stride:Number})
         <path d="M-2-37Q0-35 3-37" fill="none" stroke-width="1.3"/>
       </g>
       <path v-else d="M-16-45Q-15-23 14-32L17-50Z" fill="#533b34"/>
-      <path d="M-19-52Q-18-71-1-69Q16-68 18-51Z" fill="#ffbd37"/>
+      <path d="M-19-52Q-18-71-1-69Q16-68 18-51Z" :fill="character.hat"/>
       <path :d="position.dx?'M-6-53H24Q27-47 3-48Z':'M-19-53H19V-49H-19Z'" fill="#ef8736"/>
       <rect v-if="position.dz!==1" :x="position.dx?-16:-9" y="-31" :width="position.dx?11:18" height="18" rx="4" fill="#36a8a2"/>
     </g>

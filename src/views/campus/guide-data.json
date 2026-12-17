@@ -1,0 +1,27 @@
+{
+  "width":19,
+  "characters":[
+    {"name":"小越","hat":"#ffbf39","shirt":"#e6522e","speed":92},
+    {"name":"小兰","hat":"#79e1ca","shirt":"#167da6","speed":116},
+    {"name":"阿墨","hat":"#f1a8ce","shirt":"#7358bd","speed":80}
+  ],
+  "points":[
+    ["library","阅读","book","走近阅览空间，看看临窗的阅读区与馆前的树影。"],
+    ["lab","实训","lab","从主楼入口沿连廊进入实训空间，观察不同课程使用的教室。"],
+    ["class","教学","school","沿着教学楼前的步道，感受课间从走廊涌向校园的人流。"],
+    ["dorm","生活","home","楼下的林荫路把住宿区和教学区连在一起。"],
+    ["food","生活","cafe","在这里歇脚，给下一段漫步留一点品尝绍兴风味的时间。"],
+    ["hall","人文","hall","宽敞的公共空间是师生交流与活动的聚点。"],
+    ["east","综合","office","留意楼宇前后的开放场地和通往相邻建筑的小路。"],
+    ["west","综合","bricks","从入口台阶回望校园，寻找这段路线经过的地标。"],
+    ["gate","出入口","gate","从入口出发，沿主路熟悉教学区、生活区和校园景观。"],
+    ["hill","自然","hill","放慢脚步，沿树荫欣赏园区与周边的地势变化。"],
+    ["lake","水景","lake","在水边稍作停留，看看岸边的绿树与水上的倒影。"],
+    ["field","运动","field","绕过跑道与球场，寻找校园里最有活力的一角。"]
+  ],
+  "itineraries":{
+    "visit":{"name":"人文参观","stops":["gate","hall","class","library","field","gate"]},
+    "scenic":{"name":"山水漫步","stops":["gate","hill","lake","field","gate"]},
+    "life":{"name":"校园生活","stops":["gate","lab","library","dorm","food","gate"]}
+  }
+}

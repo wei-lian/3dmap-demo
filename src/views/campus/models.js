@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { streets } from './campus-data.js'
+import { floorHeight,roadWidth } from './campus-data.js'
 
 // 同一批静态构件按几何体和材质合并成实例，避免为每扇窗和每棵树单独绘制。
 function batch(parent) {
@@ -17,7 +17,7 @@ function batch(parent) {
   function finish(){
     for(const [key,items] of sets){
       const geometry=key.startsWith('box')?new T.BoxGeometry():key.startsWith('crown')?new T.DodecahedronGeometry(.5):
-        new T.CylinderGeometry(key.startsWith('cone')?0:.5,.5,1,32)
+        new T.CylinderGeometry(key.startsWith('cone')?0:.5,.5,1,12)
       const mesh=new T.InstancedMesh(geometry,key.endsWith('1')?new T.MeshBasicMaterial():new T.MeshLambertMaterial({flatShading:true}),items.length)
       items.forEach(([matrix,color],i)=>{mesh.setMatrixAt(i,matrix);mesh.setColorAt(i,color)})
       parent.add(mesh)
@@ -28,7 +28,7 @@ function batch(parent) {
 function randomSeed(seed){
   return ()=>{ seed=(seed*16807)%2147483647; return seed/2147483647 }
 }
-export const level=20
+export const level=floorHeight
 export const rise=42
 export const statuses={'在线':'#35f3bd','预警':'#ffae41','离线':'#ff657e'}
 
@@ -44,7 +44,7 @@ export function model(b,parent){
     const beam=new T.Mesh(new T.BoxGeometry(a,c,e),accent)
     beam.position.set(x,y,z);shell.add(beam)
   }
-  const classic=id==='library'||id==='history', hall=id==='gym'||id==='arts'
+  const classic=id==='library', hall=id==='hall'||id==='food'
   box(0,h/2,0,w,h,d,glass)
   box(0,2,0,w+9,4,d+9,stone)
   for(let i=0;i<floors;i++){
@@ -53,9 +53,9 @@ export function model(b,parent){
     for (const side of [-1,1]) {
       for(let x=-w/2+6;x<w/2-2;x+=10){
         const c=random()>.25?(random()>.22?'#8bccff':'#ffdfa2'):'#31597c'
-        box(x,y+11,side*(d/2+.4),7,11,1,c,true)
+        box(x,y+8,side*(d/2+.4),7,8,1,c,true)
       }
-      for(let z=-d/2+6;z<d/2-2;z+=10) box(side*(w/2+.4),y+11,z,1,11,7,random()>.55?'#76b9f0':'#244a74',true)
+      for(let z=-d/2+6;z<d/2-2;z+=10) box(side*(w/2+.4),y+8,z,1,8,7,random()>.55?'#76b9f0':'#244a74',true)
     }
   }
   for (const s of [-1,1]) {
@@ -101,7 +101,7 @@ export function model(b,parent){
     box(-w*.26,h+8,-12,w*.35,11,37,stone)
     box(-w*.26,h+14,-12,w*.36,2,38,dark)
     for(let j=0;j<4;j++) for(let k=0;k<3;k++) box(j*14,h+5,k*15-20,12,3,13,'#487297')
-    if(id==='stats'||id==='lab') {
+    if(id==='east'||id==='lab') {
       box(0,h*.54,d/2,31,h*1.08,15,glass)
       for(let i=-2;i<=2;i++) edge(i*6,h*.58,d/2+8,1.6,h*.94,1.5)
     }
@@ -133,83 +133,99 @@ export function model(b,parent){
   return {b,root,shell,interior,accent,machines,decks,top:h+(id==='library'?50:17)}
 }
 
-// 道路、树阵、河道和周围街区分批构造，路面与管线可独立开关。
-export function landscape(scene) {
-  const ground=batch(scene),roads=new T.Group(),pipes=new T.Group(),random=randomSeed(53)
-  scene.add(roads,pipes)
-  const street=batch(roads),pipe=batch(pipes)
-  ground.box(600,-6,400,7600,10,7000,'#253e5a')
-  ground.box(600,-2,410,1120,4,780,'#508978')
-  ground.box(600,-1,410,1100,3,760,'#468675')
-  for(let x=-1600;x<2800;x+=165) for(let z=-1600;z<2500;z+=150){
-    if(x>-100&&x<1310 && z>-180&&z<1010) continue
-    const h=16+random()**2*140
-    ground.box(x,h/2-2,z,84+random()*45,h,87,['#405c78','#2d4966','#385670'][Math.floor(random()*3)])
+
+// 自定义地块及水系共用校区多边形数据，三维模型与手绘底图保持一致。
+function surface(scene,points,y,color) {
+  const shape=new T.Shape(points.map(([x,z])=>new T.Vector2(x,-z)))
+  const m=new T.Mesh(new T.ShapeGeometry(shape),new T.MeshLambertMaterial({color,side:T.DoubleSide}))
+  m.rotation.x=-Math.PI/2;m.position.y=y;scene.add(m)
+}
+export function landscape(scene,campus){
+  const roads=new T.Group(),pipes=new T.Group(),context=new T.Group()
+  scene.add(roads,pipes,context)
+  const ground=batch(scene),build=batch(context),street=batch(roads),pipe=batch(pipes)
+  const random=randomSeed(1714)
+  ground.box(600,-4,410,6400,6,6300,'#436070')
+  surface(scene,campus.boundary,0,'#52876c')
+  for(const shape of campus.water)surface(scene,shape,.52,'#27afcd')
+  for(let x=-1480;x<2650;x+=147)for(let z=-1300;z<2220;z+=132){
+    if(x>-110&&x<1270&&z>-90&&z<910)continue
+    const h=8+random()**3*97
+    ground.box(x,h/2-2,z,75+random()*44,h,76,'#486884')
     ground.box(x,h-1,z,50,7,52,'#324e68')
-    ground.box(x,-.5,z,144,2,130,'#365471')
+    ground.box(x,-.5,z,136,2,123,'#365471')
   }
-  for (const z of [-53,919]){
-    ground.box(600,0,z,3950,1,108,'#209bb2')
-    for(let j=0;j<360;j++) ground.box(random()*2400-600,1,z+random()*100-50,random()*29,1,1,'#5eafc6')
-    for(const x of [115,600,1085]) {
-      ground.box(x,1,z,48,3,140,'#698198')
-      for(const s of [-1,1]) ground.box(x+s*23,4,z,2,2,142,'#8ad8ff',true)
+  for(const [x,z,w,d] of campus.extras){
+    build.box(x,13,z,w,26,d,'#a9bfd4')
+    build.box(x,27,z,w+3,3,d+3,'#51677b')
+    for(let i=0;i<3;i++)build.box(x,5+i*8,z+d/2,w-6,3,1,'#537f9d',true)
+  }
+  function tree(x,y,z,size) {
+    ground.box(x,y+size*.3,z,1.8,size*.6,1.8,'#644e39')
+    ground.crown(x,y+size*.77,z,size*.75,size,size*.81,['#62b674','#2e846b','#58916a','#3b9d86'][Math.floor(random()*4)])
+  }
+  // 采样连续的椭圆山体生成高度网格，树干下端与山坡相接。
+  for(const [cx,cz,w,d,h] of campus.hills){
+    function altitude(a,b){
+      const r=Math.max(0,1-a*a-b*b)
+      return h*r*r*(.91+.1*Math.sin(a*6+b*3)+.12*Math.cos(b*8))-.6
+    }
+    const geo=new T.PlaneGeometry(2*w,2*d,34,34)
+    geo.rotateX(-Math.PI/2)
+    const p=geo.attributes.position
+    for(let i=0;i<p.count;i++)p.setY(i,altitude(p.getX(i)/w,p.getZ(i)/d))
+    geo.computeVertexNormals()
+    const hill=new T.Mesh(geo,new T.MeshLambertMaterial({color:'#468766',flatShading:true}))
+    hill.position.set(cx,0,cz);scene.add(hill)
+    for(let i=0;i<Math.min(w*d/130,225);i++){
+      const a=random()*2-1,b=random()*2-1
+      if(a*a+b*b<.89)tree(cx+w*a,altitude(a,b)-3,cz+d*b,16+random()*24)
     }
   }
-  function tree(x,z,size){
-    ground.round(x,size*.3,z,2,size*.6,2,'#725843')
-    ground.crown(x,size*.75,z,size*.73,size,size*.73,['#45aa82','#72b574','#20977c','#5e9384'][Math.floor(random()*4)])
-    ground.round(x+2,.8,z+3,size*.91,.3,size*.82,'#2a615a')
-  }
-  for(const [[x,z],[u,v]] of streets){
-    const hor=x!==u,length=hor?u-x:v-z
-    const strip=(offset,y,w,h,c,lit=false)=>street.box((u+x)/2+(hor?0:offset),y,(v+z)/2+(hor?offset:0),hor?length:w,h,hor?w:length,c,lit)
-    strip(0,.75,35,.55,'#a0b9b8');strip(0,1.15,24,.45,'#394f64')
-    pipe.box((x+u)/2,4,(z+v)/2,hor?length:3,2,hor?3:length,'#35e7ff',true)
-    for(let i=8;i<length;i+=20){
-      const a=hor?x+i:x,c=hor?z:z+i
-      street.box(a,1.6,c,hor?10:1,.1,hor?1:10,'#e9c48a')
-      if(streets.some(([[m,n],[k,l]])=>(hor?m===k&&Math.abs(m-a)<22&&n<=z&&l>=z:n===l&&Math.abs(n-c)<22&&m<=x&&k>=x)))continue
-      for(const s of [-1,1]){
-        if (i%80===8) {
-          street.box(a+(hor?0:14*s),8,c+(hor?14*s:0),1,15,1,'#8ca4b2')
-          street.round(a+(hor?0:14*s),16,c+(hor?14*s:0),4,3,4,'#ffdd92',true)
+  for(const [[x,z],[u,v]] of campus.streets){
+    const len=Math.hypot(u-x,v-z),angle=-Math.atan2(v-z,u-x)
+    const cos=(u-x)/len,sin=(v-z)/len
+    const strip=(batch,y,w,c,lit=false)=>batch.box((x+u)/2,y,(z+v)/2,len+w*.65,.35,w,c,lit,angle)
+    strip(street,1,roadWidth+6,'#a4babe');strip(street,1.55,roadWidth,'#435065')
+    strip(pipe,2.2,1.85,'#45e7ff',true)
+    for(let i=18;i<len-9;i+=22){
+      const a=x+cos*i,b=z+sin*i
+      street.box(a,1.92,b,9,.18,.75,'#ffdc8c',true,angle)
+      for(const side of [-1,1]){
+        const tx=a-sin*16*side,tz=b+cos*16*side
+        if(random()>.24)tree(tx,0,tz,12+random()*12)
+        if(i%66===18){
+          street.box(tx,9,tz,1,18,1,'#617890')
+          street.round(tx,19,tz,4,3,4,'#ffe09c',true)
         }
-        if(!hor||Math.abs(a-600)>42)tree(a+(hor?0:22*s),c+(hor?22*s:0),12+random()*14)
       }
     }
   }
-  for (const x of [115,365,835,1085]) for(const z of [245,465,685])
-    for(let j=-4;j<=4;j++) for(const s of [-1,1]) street.box(x+j*2.5,1.8,z+s*18,1.5,.2,7,'#d9e6ee')
-  for(let j=0;j<165;j++) {
-    const x=69+random()*1060
-    if([115,365,600,835,1085].every(c=>Math.abs(x-c)>25)) tree(x,719+random()*36,14+random()*20)
+  const [gx,gz]=campus.nodes.gate
+  for(const side of [-1,1])build.box(gx+side*31,14,gz,8,28,12,'#efd4b1')
+  build.box(gx,30,gz,86,6,13,'#4d6e88')
+  build.box(gx,33,gz,92,1,16,'#ffdfa2',true)
+  const [x,z,w,d]=campus.track
+  for(let i=0;i<=6;i++){
+    const radius=w/2-i*2.5
+    const color=i===6?'#68b96e':i%2?'#ffd9b7':'#bc6455'
+    for(const dir of [-1,1])ground.round(x,1+i*.26,z+dir*(d-w)/2,radius*2,.3,radius*2,color)
+    ground.box(x,1+i*.26,z,radius*2,.3,Math.max(1,d-w),color)
   }
   for(const s of [-1,1]){
-    ground.box(600+s*39,15,755,10,30,15,'#d1dded')
-    ground.box(600+s*63,8,755,39,16,10,'#95b0bc')
-    ground.box(600+s*63,17,755,40,1,11,'#ffecb0',true)
+    ground.box(x+s*w*.24,3,z,1,.2,d*.58,'#fff6dd')
+    ground.box(x,3,z+s*d*.29,w*.49,.2,1,'#fff6dd')
   }
-  ground.box(600,32,755,112,8,20,'#72899b')
-  ground.box(600,37,755,120,2,21,'#8dccff',true)
-  // 环形跑道、球场分区与中央水景。
-  for(let i=0;i<9;i++) ground.round(235,1+i*.25,365,207-i*6,.4,150-i*6,i===8?'#65b975':i%2?'#edbbaa':'#c96958')
-  for(const s of [-1,1]) {
-    ground.box(235,3.4,365+s*33,112,.3,1.6,0xffffff)
-    ground.box(235+s*56,3.4,365,1.6,.3,66,0xffffff)
+  ground.box(x,3,z,w*.49,.2,1,'#fff6dd')
+  if(campus.courts){
+    const [a,b,width,depth]=campus.courts
+    for(let i=-1;i<2;i++)for(let j=-1;j<2;j++){
+      const u=a+i*width/3,v=b+j*depth/3
+      ground.box(u,1,v,width/3-4,1,depth/3-3,'#db845e')
+      ground.box(u,2,v,width/3-11,.4,depth/3-10,'#46988c')
+      ground.box(u,2.5,v,width/3-8,.5,1,'#ffffff')
+    }
   }
-  ground.box(235,3.4,365,1,.3,66,0xffffff)
-  ground.round(235,3.3,365,25,.3,25,0xffffff);ground.round(235,3.6,365,22,.3,22,'#65b975')
-  for (const [x,z,w,d] of [[715,588,158,136],[753,622,110,78],[670,614,65,55]]){
-    ground.round(x,1,z,w+9,1,d+9,'#83ba9a')
-    ground.round(x,2,z,w,1,d,'#27aec2')
-  }
-  for(let i=0;i<65;i++) ground.box(661+random()*106,3,556+random()*65,5+random()*15,.5,1,'#98ebe7')
-  for(const x of [437,762]){
-    ground.round(x,1,361,85,1,85,'#81ac98')
-    ground.round(x,2,361,63,1,63,'#37aebd')
-    for(let i=0;i<30;i++) tree(x+Math.cos(i)*48,361+Math.sin(i)*62,16+random()*15)
-  }
-  ground.finish();street.finish();pipe.finish()
-  return {roads,pipes}
+  ground.finish();street.finish();pipe.finish();build.finish()
+  return {roads,pipes,context}
 }

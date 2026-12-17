@@ -2,7 +2,12 @@
 import { ref,computed,reactive,onMounted,onBeforeUnmount,watch,inject } from 'vue'
 import { Layers,Sun,Moon,Orbit,Plane,Focus,ArrowLeft,ChevronRight,CloudSun,Activity,Users,PlugZap,Cpu,Pause,Play,Building2,X } from 'lucide-vue-next'
 import MapShell from './map-shell.vue'
-import { buildings } from './campus-data.js'
+import { useRoute } from 'vue-router'
+import { getCampus,summarize,reading,hourly } from './campus-data.js'
+import { Hand,Rotate3D } from 'lucide-vue-next'
+const campus=getCampus(useRoute().query.campus)
+const {buildings}=campus
+const floor=ref(0),panning=ref(false),angle=ref('')
 import { statuses } from './models.js'
 import { createScene } from './scene.js'
 
@@ -13,38 +18,47 @@ const layerNames={buildings:'建筑',roads:'道路',devices:'设备',pipes:'管�
 const tick=ref(0)
 let scene,timer,cycle
 const all= computed(()=>selected.value?[selected.value]:buildings)
-const devices=computed(()=>all.value.flatMap(b=>b.devices))
-const online=computed(()=>devices.value.filter(d=>d.state==='在线').length)
+const stats=computed(()=>summarize(all.value.flatMap(b=>b.levels),tick.value))
 const metrics={status:'设备',people:'人流',kwh:'能耗'}
-// 模拟每五秒一帧业务快照，颜色、楼宇数字和汇总取自同一时刻。
-function value(b,key){
-  if(key==='status')return b.devices.find(d=>d.state!=='在线')?.state||'正常'
-  const n=Math.sin(tick.value*.7+b.x+b.center)
-  return Math.round(b[key]*(1+.08*n))
+const levelStats=f=>summarize([f],tick.value)
+const activeFloor=computed(()=>selected.value?.levels[floor.value-1])
+const value=(b,key)=>summarize(b.levels,tick.value)[key]
+// 人流曲线显示当日各小时模拟值，图表与汇总随选中楼宇一起变化。
+const trend=computed(()=>hourly.map((ratio,i)=>({x:i*10,y:50-44*ratio,count:Math.round(ratio*stats.value.people)})))
+function pickFloor(n){
+  stop();floor.value=n;device.value=null;scene?.floor(selected.value,n)
+  if(innerWidth<=760)shell.value.folded=false
 }
-function sum(key){return all.value.reduce((acc,b)=>acc+value(b,key),0)}
+function view(e){
+  stop();scene?.viewpoint(e.target.value);angle.value=''
+  e.target.value=''
+}
+function toggleDrag(){
+  panning.value=!panning.value
+  scene?.pan(panning.value)
+}
 function color(b){
   const v=value(b,mode.value)
   if(mode.value==='status')return statuses[v]||'#5bcaff'
   const [low,high]=mode.value==='people'?[145,340]:[340,600]
   return v<low?'#55e6c3':v<high?'#ffbd55':'#ff647d'
 }
-const state=reactive({layers,day,weather,camera,mode,color,
+const state=reactive({layers,day,weather,camera,mode,color,floor,activeDevice:computed(()=>device.value?.id),
   selected:computed(()=>selected.value?.id), motion:motion.active,folded:computed(()=>shell.value?.folded)})
 function stop(){clearInterval(cycle);camera.value='free'}
 function reset(){
-  stop();selected.value=null;device.value=null;popup.value='';scene?.home()
+  stop();selected.value=null;floor.value=0;device.value=null;popup.value='';scene?.home()
 }
 // 点击建筑会自动恢复建筑及设备图层，同时取消上一段巡航。
 function choose(b,automatic=false){
   if(!automatic)stop()
-  layers.buildings=true;layers.devices=true;device.value=null
+  layers.buildings=true;layers.devices=true;floor.value=0;device.value=null
   selected.value=b;popup.value='';scene?.focus(b)
   if(innerWidth>760)shell.value.folded=false
   else if(!automatic)shell.value.folded=true
 }
 function inspect(d){
-  device.value=d;layers.devices=true;shell.value.folded=false
+  stop();device.value=d;layers.devices=true;shell.value.folded=false
 }
 function cameraMode(next){
   if(camera.value===next){stop();return}
@@ -69,7 +83,7 @@ watch(()=>layers.buildings,v=>{
 })
 watch(()=>layers.devices,v=>{if(!v)device.value=null})
 onMounted(()=>{
-  try {scene=createScene(host.value,state,choose,stop)}
+  try {scene=createScene(host.value,state,choose,stop,campus,inspect,pickFloor)}
   catch(e){error.value='3D 场景无法启动，请开启浏览器 WebGL 2 和硬件加速。';console.error(e)}
   timer=setInterval(()=>{if(!document.hidden)tick.value++},5000)
   window.addEventListener('keydown',hotkey)
@@ -78,7 +92,7 @@ function hotkey(e){if(e.key==='Escape')escape()}
 onBeforeUnmount(()=>{stop();clearInterval(timer);scene?.destroy();window.removeEventListener('keydown',hotkey)})
 </script>
 <template>
-  <MapShell ref="shell" @reset="reset" @zoom="scene?.zoom($event)">
+  <MapShell :campus="campus" ref="shell" @reset="reset" @zoom="scene?.zoom($event)">
     <div class="park-world" ref="host" @pointerdown="popup=''">
       <template v-if="!error">
         <template v-if="!selected && layers.buildings">
@@ -86,9 +100,12 @@ onBeforeUnmount(()=>{stop();clearInterval(timer);scene?.destroy();window.removeE
             <i v-if="layers.devices||mode!=='status'"></i>{{b.name}}<b v-if="mode!=='status'">{{value(b,mode)}}</b>
           </button>
         </template>
-        <template v-else-if="selected && layers.devices">
-          <button v-for="d in selected.devices" :key="d.id" :data-mark="d.id" class="pin machine" :class="{picked:device===d}" :style="{'--pin':statuses[d.state]}" @click="inspect(d)">
-            <i></i>{{d.floor}}F · {{d.name}}
+        <template v-else-if="selected && layers.devices && !floor">
+          <button v-for="f in selected.levels" :key="f.floor" :data-mark="'floor-'+f.floor" class="pin machine" :style="{'--pin':statuses[levelStats(f).status]||statuses.在线}" @click="pickFloor(f.floor)"><i/>{{f.floor}}F · {{f.devices.length}} 台设备</button>
+        </template>
+        <template v-else-if="activeFloor && layers.devices">
+          <button v-for="d in activeFloor.devices" :key="d.id" :data-mark="d.id" class="pin machine" :class="{picked:device===d}" :style="{'--pin':statuses[d.state]}" @click="inspect(d)">
+            <i></i>{{d.name}}
           </button>
         </template>
       </template>
@@ -97,16 +114,27 @@ onBeforeUnmount(()=>{stop();clearInterval(timer);scene?.destroy();window.removeE
     <template #panel>
       <div class="row">
         <button v-if="selected" @click="reset"><ArrowLeft/><h2>{{selected.name}}</h2></button>
-        <h2 v-else>园区运行概览</h2>
+        <h2 v-else>{{campus.name}}运行概览</h2>
         <small class="live"><Activity/>模拟监测</small>
       </div>
+      <small class="building-meta">{{selected? selected.type+' · '+selected.floors+' 层 · '+selected.w+' × '+selected.d+' 模型单位':campus.area+' · '+buildings.length+' 栋重点建筑'}}</small>
       <div class="metrics">
-        <div><small><Users/>在楼人数</small><b>{{sum('people').toLocaleString()}}</b> 人</div>
-        <div><small><PlugZap/>用电量</small><b>{{sum('kwh').toLocaleString()}}</b> kWh</div>
+        <div><small><Users/>在楼人数</small><b>{{stats.people.toLocaleString()}}</b> 人</div>
+        <div><small><PlugZap/>用电量</small><b>{{stats.kwh.toLocaleString()}}</b> kWh</div>
       </div>
-      <div class="row"><span>设备在线率</span><b class="rate">{{(100*online/devices.length).toFixed(1)}}%</b></div>
-      <div class="bar"><i v-for="d in devices" :key="d.id" :style="{'--state':statuses[d.state]}"></i></div>
-      <div class="row"><small v-for="(c,s) in statuses" :key="s">{{s}} {{devices.filter(d=>d.state===s).length}}</small></div>
+      <div class="row"><span>设备在线率 · 共 {{stats.devices.length}} 台</span><b class="rate">{{stats.rate}}%</b></div>
+      <div class="bar"><i v-for="d in stats.devices" :key="d.id" :style="{'--state':statuses[d.state]}"></i></div>
+      <div class="row"><small v-for="(c,s) in statuses" :key="s">{{s}} {{stats.devices.filter(d=>d.state===s).length}}</small></div>
+      <div v-if="!selected" class="traffic-trend">
+        <div class="row"><small>分时人流 · 人</small><small>峰值 {{stats.people}}</small></div>
+        <svg viewBox="0 0 230 54" role="img" aria-label="分时人流折线图">
+          <defs><linearGradient id="traffic" x2="0" y2="1"><stop stop-color="#34dafe" stop-opacity=".42"/><stop offset="1" stop-color="#34dafe" stop-opacity="0"/></linearGradient></defs>
+          <path :d="'M0 54 L'+trend.map(t=>t.x+','+t.y).join(' ')+'V54Z'" fill="url(#traffic)"/>
+          <polyline :points="trend.map(t=>t.x+','+t.y).join(' ')" fill="none" stroke="#42d6ff" stroke-width="2"/>
+          <circle v-for="(p,i) in trend" :key="i" :cx="p.x" :cy="p.y" r="2" fill="#c8f8ff"><title>{{i}} 时 · {{p.count}} 人</title></circle>
+        </svg>
+        <div class="row"><small v-for="h in ['00','06','12','18','23']" :key="h">{{h}} 时</small></div>
+      </div>
       <hr/>
       <template v-if="!selected">
         <div class="row"><h3>楼宇监测</h3><small>{{buildings.length}} 栋</small></div>
@@ -118,12 +146,29 @@ onBeforeUnmount(()=>{stop();clearInterval(timer);scene?.destroy();window.removeE
         </div>
       </template>
       <template v-else>
-        <div class="row"><h3>楼层设备</h3><small>{{selected.floors}} 层 · 剖面示意</small></div>
-        <div class="building-list devices">
-          <button v-for="d in [...selected.devices].reverse()" :key="d.id" :class="{picked:d===device}" :style="{'--pin':statuses[d.state]}" @click="inspect(d)"><Cpu/>{{d.floor}}F · {{d.name}}<span>{{d.state}}</span></button>
+        <div class="row"><h3>{{floor?floor+' 层设备':'楼层分布'}}</h3>
+          <button v-if="floor" @click="pickFloor(0)">展开全部楼层</button><small v-else>点击查看设备</small></div>
+        <div v-if="!floor" class="floor-rows">
+          <button v-for="f in [...selected.levels].reverse()" :key="f.floor" @click="pickFloor(f.floor)">
+            <strong>{{f.floor}}F</strong>
+            <span>{{f.devices.length}} 台 · {{levelStats(f).people}} 人 · {{levelStats(f).kwh}} kWh
+              <small :class="{fault:levelStats(f).status!=='正常'}">在线率 {{levelStats(f).rate}}% · {{levelStats(f).status}}</small>
+            </span><ChevronRight/>
+          </button>
+        </div>
+        <div v-else class="building-list devices">
+          <small>{{levelStats(activeFloor).people}} 人 · {{levelStats(activeFloor).kwh}} kWh · 在线 {{levelStats(activeFloor).rate}}%</small>
+          <button v-for="d in activeFloor.devices" :key="d.id" :class="{picked:d===device}" :style="{'--pin':statuses[d.state]}" @click="inspect(d)"><Cpu/>{{d.name}}<span>{{d.state}}</span></button>
         </div>
         <div class="readout" v-if="device"><div class="row"><b>{{device.name}}</b><button title="关闭设备详情" @click="device=null"><X/></button></div>
-          {{device.id}} · {{selected.name}} {{device.floor}} 层<br/>{{device.state==='在线'?'采集正常':device.state==='预警'?'温度超出模拟阈值':'信号中断，暂无读数'}}</div>
+          <small>{{device.id}}</small><br/>{{selected.name}} · {{device.floor}} 层 · {{device.state}}<br/>
+          {{device.metric}}　<b>{{reading(device,tick)}}</b><br/>
+          今日累计用电　{{device.kwh}} kWh<br/>
+          <small>{{device.state==='离线'?'通信中断 · 保留上次累计值':'预警阈值 '+device.limit+' '+device.unit+' · 每 5 秒模拟采集'}}</small>
+        </div>
+        <div v-if="stats.alerts+stats.offline && !device" class="exceptions">
+          <button v-for="d in stats.devices.filter(d=>d.state!=='在线')" :key="d.id" @click="pickFloor(d.floor);inspect(d)">{{d.state}} · {{d.floor}}F {{d.name}} <ChevronRight/></button>
+        </div>
         <button class="primary" @click="reset">返回全景</button>
       </template>
     </template>
@@ -136,6 +181,8 @@ onBeforeUnmount(()=>{stop();clearInterval(timer);scene?.destroy();window.removeE
       <label v-for="(name,key) in layerNames" :key="key">{{name}}<input type="checkbox" v-model="layers[key]"/></label>
     </div>
     <div class="park-camera glass">
+      <button @click="toggleDrag" :class="{on:panning}" :title="panning?'点击切换为旋转拖动':'点击切换为平移拖动'"><Hand v-if="panning"/><Rotate3D v-else/>{{panning?'平移':'旋转'}}</button>
+      <select v-model="angle" aria-label="切换视角" @change="view"><option disabled value="">视角</option><option value="top">垂直俯瞰</option><option value="east">东侧</option><option value="south">南侧</option><option value="west">西侧</option></select>
       <button :class="{on:camera==='fly'}" @click="cameraMode('fly')"><Plane/>{{camera==='fly'?'停止飞行':'自动飞行'}}</button>
       <button :class="{on:camera==='orbit'}" @click="cameraMode('orbit')"><Orbit/>环绕</button>
       <button @click="reset"><Focus/>全景</button>
@@ -155,6 +202,18 @@ onBeforeUnmount(()=>{stop();clearInterval(timer);scene?.destroy();window.removeE
   .pin:hover,.picked {background:#045da7;z-index:1}
 }
 .atlas:not(.paper) {
+  .building-meta{display:block;margin-top:7px}
+  .traffic-trend{margin-top:12px}
+  .traffic-trend svg{display:block;width:100%;height:51px}
+  .floor-rows{margin:10px 0}
+  .floor-rows button{display:flex;width:100%;gap:12px;text-align:left;padding:7px 0;border-bottom:1px solid var(--rim)}
+  .floor-rows span{flex:1;font-size:13px}
+  .floor-rows strong{color:var(--tint)}
+  .floor-rows small{display:block;margin-top:2px}
+  .fault,.exceptions button{color:#ffb766}
+  .exceptions{margin-bottom:12px}
+  .park-camera select{padding:7px;width:76px}
+  .building-list:not(.devices) button{padding-block:7px}
   .live,.metrics small,.environment label {display:flex;align-items:center;gap:5px}
   .live,.rate {color:#52e7c0}
   small svg {width:15px;height:15px}
@@ -181,7 +240,11 @@ onBeforeUnmount(()=>{stop();clearInterval(timer);scene?.destroy();window.removeE
   .park-camera .on {background:var(--accent);color:white}
   &.folded .park-camera {left:50%}
   @media(max-width:760px){
-    .park-camera{left:50%;bottom:33px}
+    .park-camera{left:50%;bottom:33px;width:min(95%,450px);flex-wrap:wrap;justify-content:center;font-size:12px}
+    .park-camera button svg{width:14px}
+    .park-camera button:nth-child(4) svg,.park-camera button:nth-child(5) svg{display:none}
+    .park-camera button:last-child{padding:7px 4px}
+    .park-camera select{font-size:12px;padding:5px;width:62px}
     .environment {top:10px;right:9px;font-size:12px}
     .environment button,.park-camera button {padding:7px 9px}
     .pin {font-size:10px;padding:4px;gap:3px}

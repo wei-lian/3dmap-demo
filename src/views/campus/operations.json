@@ -1,0 +1,147 @@
+{
+  "source": "演示快照，非现场数据",
+  "floorHeight": 14,
+  "hourly": [
+    0.06,
+    0.05,
+    0.04,
+    0.03,
+    0.03,
+    0.05,
+    0.12,
+    0.36,
+    0.79,
+    0.92,
+    1,
+    0.93,
+    0.62,
+    0.7,
+    0.84,
+    0.91,
+    0.82,
+    0.72,
+    0.53,
+    0.65,
+    0.52,
+    0.36,
+    0.2,
+    0.11
+  ],
+  "profiles": [
+    {
+      "id": "library",
+      "type": "图书阅览",
+      "floors": 5,
+      "people": 426,
+      "kwh": 635,
+      "alert": [
+        3,
+        0,
+        "预警"
+      ]
+    },
+    {
+      "id": "lab",
+      "type": "实验实训",
+      "floors": 6,
+      "people": 173,
+      "kwh": 807,
+      "alert": [
+        2,
+        1,
+        "离线"
+      ]
+    },
+    {
+      "id": "class",
+      "type": "公共教学",
+      "floors": 5,
+      "people": 347,
+      "kwh": 419
+    },
+    {
+      "id": "dorm",
+      "type": "学生生活",
+      "floors": 6,
+      "people": 295,
+      "kwh": 498,
+      "alert": [
+        4,
+        1,
+        "预警"
+      ]
+    },
+    {
+      "id": "food",
+      "type": "餐饮服务",
+      "floors": 3,
+      "people": 168,
+      "kwh": 575
+    },
+    {
+      "id": "hall",
+      "type": "文化交流",
+      "floors": 3,
+      "people": 73,
+      "kwh": 285
+    },
+    {
+      "id": "east",
+      "type": "专业教学",
+      "floors": 4,
+      "people": 237,
+      "kwh": 381
+    },
+    {
+      "id": "west",
+      "type": "综合服务",
+      "floors": 4,
+      "people": 101,
+      "kwh": 197
+    }
+  ],
+  "sensors": [
+    {
+      "name": "环境监测仪",
+      "metric": "室温",
+      "base": 24,
+      "alarm": 33,
+      "unit": "℃",
+      "limit": 30
+    },
+    {
+      "name": "智能电表",
+      "metric": "有功功率",
+      "base": 13,
+      "alarm": 32,
+      "unit": "kW",
+      "limit": 28
+    },
+    {
+      "name": "新风机组",
+      "metric": "风机温度",
+      "base": 39,
+      "alarm": 62,
+      "unit": "℃",
+      "limit": 55
+    },
+    {
+      "name": "网络机柜",
+      "metric": "柜内温度",
+      "base": 26,
+      "alarm": 44,
+      "unit": "℃",
+      "limit": 40
+    }
+  ],
+  "positions": [
+    [
+      -0.23,
+      0.2
+    ],
+    [
+      0.23,
+      0.2
+    ]
+  ]
+}

@@ -1,33 +1,64 @@
 <script setup>
-import { buildings, streets } from './campus-data.js'
-// 复用绘制好的树和街景符号。固定随机种子，拖动时装饰不跳动。
-let seed=1729
-function random(){seed=(seed*16807)%2147483647;return seed/2147483647}
+import { project,groundMatrix } from './paths.js'
+import { roadWidth } from './campus-data.js'
+import PaperBuilding from './paper-building.vue'
+const {campus,route}=defineProps({campus:Object,route:Array})
+const emit=defineEmits(['explore'])
+const [tx,tz,tw,td]=campus.track
+const [gx,gz]=campus.nodes.gate
+const blocks=campus.buildings.slice().sort((a,b)=>project(a.x,a.center).z-project(b.x,b.center).z)
+const locate=(x,z,h=0)=>{const pos=project(x,z,h);return 'translate('+pos.x+' '+pos.z+')'}
+let seed=912
+const random=()=>{seed=seed*16807%2147483647;return seed/2147483647}
 const trees=[]
-function tree(x,y){
-  const i=random()
-  trees.push({x,y,scale:.63+random()*.68,kind:i>.91?'blossom':i>.66?'pine':i>.35?'lime':'elm'})
+// 植被在道路和建筑物外生成，坡上树木按高度上移。
+function inWater(x,z){
+  return campus.water.some(poly=>{
+    let inside=false
+    for(let i=0,j=poly.length-1;i<poly.length;j=i++){
+      const [a,b]=poly[i],[c,d]=poly[j]
+      if((b>z)!==(d>z)&&x<(c-a)*(z-b)/(d-b)+a)inside=!inside
+    }
+    return inside
+  })
 }
-for(let i=0;i<580;i++){
-  const x=random()*2100-450,y=random()*1170-120
-  if((x<73||x>1125||y>850||y<15)&&y>-55)tree(x,y)
+// 路线经过建筑后侧时仅将该建筑压低并淡化，露出道路和行人。
+function coversRoad(b){
+  return route.slice(1).some((p,i)=>{
+    const a=route[i]
+    for(let j=0;j<=16;j++){
+      const x=a.x+(p.x-a.x)*j/16,z=a.z+(p.z-a.z)*j/16
+      const depth=b.center-z
+      if(depth>b.d/2&&depth<125&&Math.abs(x-b.x+depth*.32)<b.w/2+8)return true
+    }
+    return false
+  })
 }
-for(let i=0;i<230;i++) {
-  const x=random()*998+101,y=random()*735+38
-  if(streets.some(([[a,b],[c,d]])=>x>a-21&&x<c+21&&y>b-10&&y<d+37))continue
-  if(buildings.some(b=>Math.abs(x-b.x)<b.w/2+22 && Math.abs(y-b.center)<62))continue
-  if(Math.abs(x-235)<123 && Math.abs(y-362)<95 || Math.abs(x-720)<105&&Math.abs(y-590)<90)continue
-  tree(x,y)
+function tree(x,z,height=0,scale=.7+random()*.55){
+  if(inWater(x,z)||Math.abs(x-tx)<tw/2+4&&Math.abs(z-tz)<td/2+4)return
+  const p=project(x,z,height)
+  const n=random()
+  trees.push({...p,scale,kind:n>.87?'blossom':n>.57?'pine':n>.33?'lime':'elm'})
 }
-for (const x of [86,338,808,1116]) for(let i=0;i<17;i++){
-  const y=103+i*39
-  if([245,465,685].every(z=>Math.abs(z-y)>28))tree(x,y)
+for(let i=0;i<620;i++){
+  const x=random()*2130-450,z=random()*1550-290
+  if(x<65||x>1100||z<40||z>841)tree(x,z)
 }
-const style={
-  dorm:['#d98961','#a4503c',4],lab:['#769fa7','#436777',3],stats:['#567c8a','#334e60',4],
-  gym:['#6aa7bc','#356b86',2],class:['#dc8859','#ab5538',3],food:['#e6a557','#ac653a',2],
-  history:['#777c81','#434953',2],arts:['#d57654','#93412f',2],library:['#547b86','#354f63',3]
+for(const [[x,z],[u,v]] of campus.streets){
+  const len=Math.hypot(u-x,v-z)
+  for(let a=22;a<len-14;a+=25){
+    const side=random()>.5?1:-1
+    const dx=x+((u-x)*a-(v-z)*side*22)/len,dz=z+((v-z)*a+(u-x)*side*22)/len
+    if(!blocks.some(b=>Math.abs(dx-b.x)<b.w/2+8&&Math.abs(dz-b.center)<b.d/2+10))tree(dx,dz,0,.67+random()*.32)
+  }
 }
+for(const [x,z,w,d,h] of campus.hills){
+  for(let i=0;i<Math.min(130,w*d/200);i++){
+    const a=random()*2-1,b=random()*2-1,r=1-a*a-b*b
+    if(r>.02)tree(x+w*a,z+d*b,h*r*.78)
+  }
+}
+trees.sort((a,b)=>a.z-b.z)
 </script>
 <template>
   <g class="drawing" stroke-linecap="round" stroke-linejoin="round">
@@ -78,86 +109,69 @@ const style={
       </pattern>
       <g id="window"><rect width="12" height="14" rx="1" fill="#6da7b4" stroke="#555d60" stroke-width="1.5"/><path d="M2 12L10 3V12" fill="#b8d8d7"/><path d="M6 1V14M0 5H12" stroke="#fbf1da"/></g>
       <linearGradient id="meadow" x2=".2" y2="1"><stop stop-color="#b3d77a"/><stop offset="1" stop-color="#e1e99a"/></linearGradient>
-      <path id="canal" d="M-1100-16 Q-420 45 22 79C112 240-64 411 14 576Q62 718-83 842Q-580 967-1000 828L-1100 1300H2050V937Q1252 781 760 864Q414 909 70 816C170 649 45 480 82 358Q137 57 63-44L-1100-171Z"/>
+
     </defs>
-    <rect x="-3000" y="-1900" width="7200" height="4800" fill="url(#meadow)"/>
-    <rect x="-770" y="-470" width="2900" height="1900" fill="url(#grass)" opacity=".62"/>
-    <path d="M-1200-3000H2300V-14L1383-43Q1287 40 1144-4Q1010-69 976-23Q828 60 703-25Q609-123 531-30Q438 33 289-16Q174-75 0-13L-1200 120Z" fill="#c7e5d6"/>
-    <path d="M-600 0Q-120-210 110-87Q299-310 430-124Q580-280 831-98Q1060-273 1220-73L1540-19Q1287 40 1144-4Q1010-69 976-23Q828 60 703-25Q609-123 531-30Q438 33 289-16Q174-75 0-13Z" fill="#8cbc83"/>
-    <use href="#cloud" x="170" y="-223"/><use href="#cloud" x="680" y="-308"/><use href="#cloud" x="930" y="-188"/>
-    <use href="#canal" fill="#7ecaca" stroke="#6baf89" stroke-width="9"/>
-    <use href="#canal" fill="url(#wave)"/>
-    <use href="#boat" x="42" y="443"/><use href="#boat" x="809" y="894"/>
-    <path d="M250 96Q333 33 429 100T618 98T782 135M142 337Q233 256 382 318L514 403M699 308Q865 486 980 328M180 722Q448 810 712 730T1074 712" stroke="#f8edb3" stroke-width="14" fill="none"/>
-    <g v-for="(stroke,i) in ['#9fac74','#fcf5ce','#f4ddab']" :key="i" :stroke="stroke" :stroke-width="[30,27,19][i]">
-      <path v-for="([[x,z],[u,v]],j) in streets" :key="j" :d="'M'+x+' '+z+'L'+u+' '+v"/>
-    </g>
-    <g v-for="x in [115,365,835,1085]" :key="x" stroke="#fffcf0" stroke-width="3">
-      <path v-for="z in [245,465,685]" :key="z" :transform="'translate('+x+' '+z+')'" d="M-8-23v6M-3-23v6M2-23v6M7-23v6M-8 17v6M-3 17v6M2 17v6M7 17v6"/>
-    </g>
-    <g transform="translate(235 357) rotate(-6)">
-      <rect x="-104" y="-70" width="208" height="140" rx="69" fill="#d87a52" stroke="#9d593d" stroke-width="2"/>
-      <rect v-for="n in 5" :key="n" :x="-104+n*4" :y="-70+n*4" :width="208-n*8" :height="140-n*8" :rx="70-n*4" stroke="#ffedca" :fill="n===5?'#8fc964':'none'"/>
-      <path stroke="#fffce3" stroke-width="2" fill="none" d="M-57-34H57V34H-57ZM0-34V34M-57-15H-39V15H-57M57-15H39V15H57"/><circle r="14" stroke="#fff" stroke-width="2" fill="none"/>
-    </g>
-    <g transform="translate(720 583)">
-      <path d="M-90 2Q-108-73-32-63Q18-55 45-77Q94-86 88-23Q62 3 95 27Q85 74 11 52Q-23 38-62 55Q-109 55-90 2" fill="#65c4ca" stroke="#519f80" stroke-width="4"/>
-      <ellipse rx="76" ry="44" fill="url(#wave)"/>
-      <use href="#boat" x="-23"/><use href="#blossom" x="52" y="44"/>
-      <path d="M32-76Q-10-51 8-26L29-27Q16-44 49-72Z" fill="#f4d19a" stroke="#ac8056" stroke-width="2"/>
-      <g transform="translate(18 -22)" stroke="#68574c" stroke-width="3"><ellipse rx="34" ry="13" fill="#98bb61"/><path d="M-16 0v-26H16V0M-5-26V0M6-26V0" fill="#f3a76d"/><path d="M-27-24Q-12-27 0-47Q12-27 27-24Q0-18-27-24" fill="#526a71"/></g>
-    </g>
-    <use v-for="(t,i) in trees" :key="i" :href="'#'+t.kind" :transform="'translate('+t.x+' '+t.y+') scale('+t.scale+')'"/>
-    <g v-for="b in buildings" :key="b.id" :transform="'translate('+b.x+' '+(b.center+17)+')'" stroke="#624f43" stroke-width="2">
-      <ellipse cy="6" :rx="b.w*.61" ry="19" fill="#628d4c" opacity=".45" stroke="none"/>
-      <g v-for="[w,h,roof,shade] in [[b.w,style[b.id][2]*19+9,style[b.id][0],style[b.id][1]]]" :key="w">
-        <path :d="'M'+(-w/2)+' 0h'+w+'v-'+h+'h-'+w+'Z'" fill="#fff2ca"/>
-        <path :d="'M'+(w/2)+' 0l19-13v-'+h+'l-19 13Z'" fill="#daae7a"/>
-        <path :d="'M'+(w/2)+' '+(-h)+'l9 3 15-18-20-20-9 8Z'" :fill="shade"/>
-        <g v-for="fill in [roof,'url(#tile)']" :key="fill">
-          <path :d="'M'+(-w/2-10)+' '+(-h+2)+'q10-7 24-29h'+(w-6)+'q7 22 19 29Q0 '+(-h+10)+' '+(-w/2-10)+' '+(-h+2)" :fill="fill"/>
+    <g class="terrain" :transform="groundMatrix">
+      <rect x="-3000" y="-3000" width="7200" height="7500" fill="#dcebc2"/>
+      <polygon :points="campus.boundary.join(' ')" fill="url(#meadow)" stroke="#8ab064" stroke-width="7"/>
+      <rect x="-740" y="-620" width="2900" height="2100" fill="url(#grass)" opacity=".65"/>
+      <g v-for="(water,i) in campus.water" :key="i">
+        <polygon :points="water.join(' ')" fill="#74c7cb" stroke="#4ba7a0" stroke-width="9"/>
+        <polygon :points="water.join(' ')" fill="url(#wave)" stroke="#c2ebca" stroke-width="3"/>
+      </g>
+      <g v-for="([x,z,w,d,h],i) in campus.hills" :key="i" class="mountain">
+        <ellipse v-for="j in 6" :key="j" :cx="x-j*h*.056" :cy="z-j*h*.11" :rx="w*(1.12-j*.135)" :ry="d*(1.12-j*.135)"
+          :fill="['#74a765','#77af68','#86b664','#98c86c','#aad178','#bdde84'][j-1]" stroke="#629355" stroke-width="2"/>
+      </g>
+      <g class="sports-field" :transform="'translate('+tx+' '+tz+')'">
+        <rect v-for="i in 6" :key="i" :x="-tw/2+i*3" :y="-td/2+i*3" :width="tw-i*6" :height="td-i*6" :rx="tw/2-i*3" stroke="#fff3e1" :fill="i===6?'#76bc6a':'#e37155'"/>
+        <g stroke="#fcffe4" stroke-width="1.8" fill="none">
+          <rect :x="-tw*.25" :y="-td*.3" :width="tw*.5" :height="td*.6"/>
+          <path :d="'M'+(-tw*.25)+' 0h'+tw*.5"/><circle r="12"/>
         </g>
-        <g v-for="row in style[b.id][2]" :key="row" :transform="'translate(0 '+(-row*19-1)+')'">
-          <use v-for="n in Math.floor(w/21)" :key="n" href="#window" :x="(n-(Math.floor(w/21)+1)/2)*20-6"/>
-          <path :d="'M'+(-w/2)+' 16h'+w" stroke="#b9956d" stroke-width="1.5"/>
+      </g>
+      <g v-if="campus.courts" :transform="'translate('+campus.courts[0]+' '+campus.courts[1]+')'">
+        <g v-for="i in 6" :key="i" :transform="'translate('+((i%2)*62-31)+' '+(Math.floor((i-1)/2)*52-52)+')'">
+          <rect x="-29" y="-24" width="58" height="48" fill="#da8561"/>
+          <rect x="-25" y="-18" width="50" height="36" fill="#579f8b" stroke="#fff"/>
+          <path d="M0-18V18" stroke="#fff"/><circle r="6" fill="none" stroke="white"/>
         </g>
-        <g v-if="b.id==='gym'" transform="translate(0 -45)">
-          <path d="M-100-4Q-80-78 16-68Q90-66 111-22L96-2Q36-40-100-4" fill="#78bacc"/>
-          <path d="M-100-4Q-60-91 23-48Q70-27 96-2L89 3Q3-34-100 1Z" fill="#fff1ca"/>
-          <path d="M-100 0Q0-87 92-2Q18-22-100 0Z" fill="#5998af"/>
-          <circle r="17" fill="#ef9555" cy="-21"/>
-          <path d="M-17-21H17M0-38V-4M-13-32Q0-22-13-10M13-32Q0-22 13-10" fill="none"/>
-        </g>
-        <g v-if="b.id==='arts'" fill="#be6245">
-          <path d="M-31 0V-62L0-94L31-62V0H19V-42Q0-67-19-42V0Z"/>
-          <path d="M-42-55L0-102L42-55L0-87Z" fill="#714843"/>
-          <circle cy="-67" r="10" fill="#f9d370"/>
-        </g>
-        <g v-if="b.id==='food'" transform="translate(0 -63)">
-          <path d="M-21 0Q0 34 21 0Z" fill="#fff5d4"/>
-          <path d="M3 1L18-22M10 1L27-21M-6-5Q-1-11-8-17" fill="none" stroke-width="3"/>
-        </g>
-        <g v-if="b.id==='library'||b.id==='history'">
-          <rect x="-31" :y="-h-15" width="62" :height="h+18" fill="#fce6b7"/>
-          <path v-for="x in [-26,-15,15,26]" :key="x" :d="'M'+x+' 0v-'+h" stroke="#bc966b" stroke-width="5"/>
-          <path :transform="'translate(0 '+(-h)+')'" d="M-44 0Q-17-8 0-29Q17-8 44 0Q0 8-44 0Z" :fill="shade"/>
-        </g>
-        <g v-if="b.id==='library'" transform="translate(0 -115)">
-          <rect x="-19" y="-20" width="38" height="42" fill="#ffedc4"/>
-          <path d="M-27-18Q-8-27 0-46Q8-27 27-18Z" :fill="shade"/><path d="M0-44V-61L19-56L0-50" fill="#e25f40"/>
-          <circle r="13" fill="#fffef1"/><path d="M0-9V0L7 3" fill="none"/>
-        </g>
-        <path d="M-11 1V-15Q0-32 11-15V1Z" fill="#77594a"/>
-        <path d="M-17 1H17L23 8H-23Z" fill="#e3c999"/>
-        <use href="#elm" :x="-w/2+1" y="7"/><use href="#lime" :x="w/2+7" y="3"/>
+      </g>
+      <g v-for="([x,z,w,d],i) in campus.extras" :key="i" :transform="'translate('+x+' '+z+')'">
+        <rect :x="-w/2" :y="-d/2" :width="w" :height="d" fill="#f9e9bd" stroke="#927858"/>
+        <rect :x="-w/2-2" :y="-d/2-9" :width="w+4" :height="d" fill="#879f93" stroke="#536c60"/>
+      </g>
+      <g class="roads" v-for="(color,i) in ['#aeaa76','#fff6ce','#e9cf9e']" :key="i" :stroke="color" :stroke-width="roadWidth+[8,5,-1][i]">
+        <path v-for="(segment,j) in campus.streets" :key="j" :d="'M'+segment.join('L')"/>
       </g>
     </g>
-    <g transform="translate(600 754)" stroke="#6b4f41" stroke-width="2.5">
-      <path d="M-80 0V-34H-30V0H-42V-21H-68V0ZM80 0V-34H30V0H42V-21H68V0Z" fill="#d09060"/>
-      <path d="M-42 0V-55H42V0H28V-32H-28V0Z" fill="#ffedbf"/>
-      <path d="M-54-53Q-36-55-32-67H32Q36-55 54-53Q0-47-54-53Z" fill="#496078"/>
-      <text y="-37" text-anchor="middle" font-size="15" fill="#7b4937" stroke="none" font-weight="bold">绍兴大学</text>
+    <g class="trees">
+      <use v-for="(t,i) in trees" :key="i" :href="'#'+t.kind" :transform="'translate('+t.x+' '+t.z+') scale('+t.scale+')'"/>
     </g>
-    <use href="#cloud" x="1147" y="225"/><use href="#cloud" x="90" y="38"/><use href="#cloud" x="1003" y="807"/>
+    <g v-if="campus.key==='nanshan'" :transform="locate(486,468)"><use href="#boat"/></g>
+    <slot/>
+    <g class="buildings">
+      <g v-for="b in blocks" :key="b.id" :data-site="b.id" :transform="locate(b.x,b.center)" @click="emit('explore',b.id)">
+        <PaperBuilding :block="b" :class="{cutaway:coversRoad(b)}"/>
+      </g>
+    </g>
+    <g :transform="locate(gx,gz)+' skewY(11)'" stroke="#6b4f41" stroke-width="2">
+      <path d="M-48 0V-49H48V0H34V-27H-34V0Z" fill="#ffedbf"/>
+      <path d="M-58-48Q-36-50-32-61H32Q36-50 58-48Q0-42-58-48Z" fill="#496078"/>
+      <text y="-31" text-anchor="middle" font-size="15" fill="#7b4937" stroke="none" font-weight="bold">绍兴大学</text>
+    </g>
+    <use href="#cloud" x="1091" y="143"/><use href="#cloud" x="180" y="119"/><use href="#cloud" x="174" y="778"/>
   </g>
 </template>
+<style lang="scss">
+.drawing .buildings {cursor:pointer}
+.villa {transition:transform .35s,opacity .35s}
+.drawing .cutaway {transform:scaleY(.53);opacity:.78}
+.drawing .cutaway:hover {transform:none;opacity:1}
+.drawing .buildings>g:hover,.villa.active {filter:drop-shadow(0 0 6px #ff8d24) brightness(1.13)}
+.paper-map.autumn .trees{filter:hue-rotate(-49deg) saturate(1.45)}
+.paper-map.autumn .terrain{filter:hue-rotate(-25deg)}
+.paper-map.winter .terrain,.paper-map.winter .trees{filter:saturate(.45) brightness(1.1)}
+.paper-map.night .drawing {filter:brightness(.63) saturate(.85) hue-rotate(34deg)}
+.paper-map.night .window-pane {fill:#ffe654}
+</style>
