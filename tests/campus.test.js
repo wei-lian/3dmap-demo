@@ -1,8 +1,32 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {getCampus,campusNames,itineraries,summarize,validateCampus,reading} from '../src/views/campus/campus-data.js'
-import {plan,locate,project} from '../src/views/campus/paths.js'
+import {plan,locate,project,continueRoute,nextDestination} from '../src/views/campus/paths.js'
+import {planTraffic} from '../src/views/campus/scene.js'
 
+test('园区场景没有汽车，只在分散的主路安排少量人物与管线状态点',()=>{
+  for(const key of Object.keys(campusNames)){
+    const streets=getCampus(key).streets
+    const activity=planTraffic(streets)
+    assert.ok(activity.length<=3)
+    assert.equal(activity.filter(p=>p.pedestrian).length,activity.length)
+    assert.equal(activity.filter(p=>p.pulse).length,activity.length)
+    for(let i=0;i<activity.length;i++)for(let j=0;j<i;j++){
+      const [a,b]=activity[i].edge,[c,d]=activity[j].edge
+      assert.ok(Math.hypot((a[0]+b[0]-c[0]-d[0])/2,(a[1]+b[1]-c[1]-d[1])/2)>225)
+    }
+  }
+})
+test('异常由固定设备配置产生，并按范围显示预警与离线数量',()=>{
+  for(const key of Object.keys(campusNames)){
+    const total=summarize(getCampus(key).buildings.flatMap(b=>b.levels))
+    assert.equal(total.alerts,2)
+    assert.equal(total.offline,1)
+    assert.equal(total.online,69)
+    assert.deepEqual(total.devices.filter(d=>d.state==='预警').map(d=>d.name),['新风机组','新风机组'])
+    assert.equal(total.devices.find(d=>d.state==='离线').name,'环境监测仪')
+  }
+})
 test('错误设备位置、重复 ID 和断开道路在建模前拒绝',()=>{
   for(const delta of [{x:300},{floor:-1},{state:'无效'},{building:'unknown'}]){
     const data=getCampus('nanshan')
@@ -82,5 +106,31 @@ for(const key of Object.keys(campusNames)){
       assert.equal(locate(continued,0).site,'lab')
       assert.equal(locate(continued,continued.distance).site,'library')
     }
+  })
+  test(c.name+' · 途经点编辑保留当前位置并按顺序经过',()=>{
+    const route=plan(c,['gate','hall','class','library'])
+    const added=plan(c,['gate','hall','lake','class','library'])
+    const visits=added.visits.map(p=>p.site)
+    assert.ok(visits.indexOf('hall')<visits.indexOf('lake'))
+    assert.ok(visits.indexOf('lake')<visits.indexOf('class'))
+    assert.ok(visits.indexOf('class')<visits.indexOf('library'))
+
+    const halfway=locate(route,route.distance*.58)
+    const continued=continueRoute(['gate','hall','class','library'],halfway,route.visits.filter(p=>p.distance<=route.distance*.58).map(p=>p.site))
+    const detour=plan(c,[...continued.stops.slice(0,-1),'food',continued.stops.at(-1)],continued.origin)
+    assert.deepEqual([locate(detour,0).x,locate(detour,0).z],[halfway.x,halfway.z])
+    const detourVisits=detour.visits.map(p=>p.site)
+    assert.ok(detourVisits.indexOf('food')<detourVisits.indexOf('library'))
+    assert.equal(locate(detour,detour.distance).site,'library')
+  })
+  test(c.name+' · 到达终点切换路线从当前位置出发且不回到旧起点',()=>{
+    const old=plan(c,['gate','hall','class','library'])
+    const arrived=locate(old,old.distance)
+    const destination=nextDestination(c.sites,itineraries.scenic.stops,arrived.site,'gate')
+    assert.equal(arrived.site,'library')
+    assert.notEqual(destination,'gate')
+    const next=plan(c,[arrived.site,destination])
+    assert.equal(locate(next,0).site,'library')
+    assert.equal(locate(next,next.distance).site,destination)
   })
 }

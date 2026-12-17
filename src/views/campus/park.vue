@@ -1,6 +1,6 @@
 <script setup>
 import { ref,computed,reactive,onMounted,onBeforeUnmount,watch,inject } from 'vue'
-import { Layers,Sun,Moon,Orbit,Plane,Focus,ArrowLeft,ChevronRight,CloudSun,Activity,Users,PlugZap,Cpu,Pause,Play,Building2,X } from 'lucide-vue-next'
+import { Layers,Sun,Moon,Orbit,Plane,Focus,ArrowLeft,ChevronRight,CloudSun,Activity,Users,PlugZap,Cpu,Pause,Play,Building2,X,TriangleAlert,Unplug } from 'lucide-vue-next'
 import MapShell from './map-shell.vue'
 import { useRoute } from 'vue-router'
 import { getCampus,summarize,reading,hourly } from './campus-data.js'
@@ -19,6 +19,8 @@ const tick=ref(0)
 let scene,timer,cycle
 const all= computed(()=>selected.value?[selected.value]:buildings)
 const stats=computed(()=>summarize(all.value.flatMap(b=>b.levels),tick.value))
+const issues=computed(()=>stats.value.devices.filter(d=>d.state!=='在线')
+  .map(d=>({...d,block:buildings.find(b=>b.id===d.building)})))
 const metrics={status:'设备',people:'人流',kwh:'能耗'}
 const levelStats=f=>summarize([f],tick.value)
 const activeFloor=computed(()=>selected.value?.levels[floor.value-1])
@@ -59,6 +61,14 @@ function choose(b,automatic=false){
 }
 function inspect(d){
   stop();device.value=d;layers.devices=true;shell.value.folded=false
+}
+// 从全园区异常列表直接定位到设备所在楼宇和楼层。
+function openIssue(d){
+  const b=d.block
+  if(!b)return
+  stop();layers.buildings=true;layers.devices=true;floor.value=0
+  selected.value=b;device.value=d;popup.value='';shell.value.folded=false
+  scene?.focus(b);scene?.floor(b,d.floor);floor.value=d.floor
 }
 function cameraMode(next){
   if(camera.value===next){stop();return}
@@ -124,7 +134,20 @@ onBeforeUnmount(()=>{stop();clearInterval(timer);scene?.destroy();window.removeE
       </div>
       <div class="row"><span>设备在线率 · 共 {{stats.devices.length}} 台</span><b class="rate">{{stats.rate}}%</b></div>
       <div class="bar"><i v-for="d in stats.devices" :key="d.id" :style="{'--state':statuses[d.state]}"></i></div>
-      <div class="row"><small v-for="(c,s) in statuses" :key="s">{{s}} {{stats.devices.filter(d=>d.state===s).length}}</small></div>
+      <div class="row" aria-label="互斥设备状态及设备数量">
+        <small class="status-count status-online">在线 {{stats.online}}</small>
+        <small class="status-count status-warning"><TriangleAlert/>预警 {{stats.alerts}}</small>
+        <small class="status-count status-offline"><Unplug/>离线 {{stats.offline}}</small>
+      </div>
+      <div v-if="!selected && issues.length" class="issue-summary">
+        <div class="row"><b>异常设备</b><small>{{issues.length}} / {{stats.devices.length}} 台</small></div>
+        <button v-for="d in issues" :key="d.id" :class="d.state==='预警'?'is-warning':'is-offline'" @click="openIssue(d)">
+          <TriangleAlert v-if="d.state==='预警'"/><Unplug v-else/>
+          <span>{{d.state==='预警'?'读数超阈值':'设备通信中断'}} · {{d.block.name}} · {{d.floor}}F {{d.name}}</span>
+          <ChevronRight/>
+        </button>
+        <small>固定模拟状态 · 不代表实时告警</small>
+      </div>
       <div v-if="!selected" class="traffic-trend">
         <div class="row"><small>分时人流 · 人</small><small>峰值 {{stats.people}}</small></div>
         <svg viewBox="0 0 230 54" role="img" aria-label="分时人流折线图">
@@ -164,10 +187,12 @@ onBeforeUnmount(()=>{stop();clearInterval(timer);scene?.destroy();window.removeE
           <small>{{device.id}}</small><br/>{{selected.name}} · {{device.floor}} 层 · {{device.state}}<br/>
           {{device.metric}}　<b>{{reading(device,tick)}}</b><br/>
           今日累计用电　{{device.kwh}} kWh<br/>
-          <small>{{device.state==='离线'?'通信中断 · 保留上次累计值':'预警阈值 '+device.limit+' '+device.unit+' · 每 5 秒模拟采集'}}</small>
+          <small>{{device.state==='离线'?'模拟通信中断 · 暂无实时读数':'固定模拟预警 · 读数超过 '+device.limit+' '+device.unit}}</small>
         </div>
-        <div v-if="stats.alerts+stats.offline && !device" class="exceptions">
-          <button v-for="d in stats.devices.filter(d=>d.state!=='在线')" :key="d.id" @click="pickFloor(d.floor);inspect(d)">{{d.state}} · {{d.floor}}F {{d.name}} <ChevronRight/></button>
+        <div v-if="issues.length && !device" class="exceptions">
+          <b>异常设备</b>
+          <button v-for="d in issues" :key="d.id" @click="pickFloor(d.floor);inspect(d)">{{d.state==='预警'?'读数超阈值':'通信中断'}} · {{d.floor}}F {{d.name}} <ChevronRight/></button>
+          <small>固定模拟状态 · 不代表实时告警</small>
         </div>
         <button class="primary" @click="reset">返回全景</button>
       </template>
@@ -211,7 +236,19 @@ onBeforeUnmount(()=>{stop();clearInterval(timer);scene?.destroy();window.removeE
   .floor-rows strong{color:var(--tint)}
   .floor-rows small{display:block;margin-top:2px}
   .fault,.exceptions button{color:#ffb766}
-  .exceptions{margin-bottom:12px}
+  .exceptions{display:grid;gap:5px;margin:0 0 12px}
+  .exceptions>b{font-size:12px;margin-bottom:3px}
+  .exceptions button{width:100%;justify-content:start;text-align:left}
+  .exceptions small{font-size:10px;color:var(--quiet)}
+  .status-count{display:flex;align-items:center;gap:4px}
+  .status-count svg,.issue-summary button svg{width:13px;height:13px}
+  .status-warning,.issue-summary .is-warning{color:#ffb54f}
+  .status-offline,.issue-summary .is-offline{color:#ff7487}
+  .status-online{color:#55e7bf}
+  .issue-summary{margin-top:11px;padding:9px 10px;border:1px solid var(--rim);border-radius:9px;background:var(--wash)}
+  .issue-summary>small{display:block;margin-top:5px;font-size:10px}
+  .issue-summary button{width:100%;justify-content:start;text-align:left;padding:6px 0;font-size:11px;gap:5px}
+  .issue-summary button span{flex:1}
   .park-camera select{padding:7px;width:76px}
   .building-list:not(.devices) button{padding-block:7px}
   .live,.metrics small,.environment label {display:flex;align-items:center;gap:5px}

@@ -7,7 +7,7 @@ import Illustration from './illustration.vue'
 import PaperBuilding from './paper-building.vue'
 import Walker from './walker.vue'
 import { getCampus,characters,itineraries,modes } from './campus-data.js'
-import { plan,locate,project,screenPosition } from './paths.js'
+import { plan,locate,project,screenPosition,continueRoute,nextDestination } from './paths.js'
 import { usePaperMap } from './use-paper-map.js'
 const campus=getCampus(useRoute().query.campus)
 const {sites,places,buildings}=campus
@@ -47,10 +47,12 @@ function reset(){pause();distance.value=0;stay=0;detail.value=null;overview()}
 function setRoute(ids,from=null,mode='custom'){
   reset();origin.value=from;stops.value=ids;kind.value=mode;input.value=''
 }
-function change(a,b,type='normal'){
+function change(a,b,type='normal',from=null){
   if(a===b)return
   const between=type==='scenic'?['hill','lake']:type==='visit'?['hall','class']:[]
-  setRoute([a,...between.filter(id=>id!==a&&id!==b),b],null,type)
+  const stops=[...between.filter(id=>id!==a&&id!==b),b]
+  if(!from?.site) setRoute(stops,from,type)
+  else setRoute([a,...stops],null,type)
 }
 // 切换终点时沿用行走进度。手动编辑起点则重新规划。
 function changeEnd(id){
@@ -61,18 +63,35 @@ function changeEnd(id){
   }else setRoute([first.value,...via.value.filter(v=>v!==id),id])
 }
 function selectMode(type){
-  const loop=first.value===lastStop.value
-  const a=origin.value||loop?'gate':first.value
-  change(a,loop||a===lastStop.value?'library':lastStop.value,type)
+  const from=distance.value>0||origin.value?world.value:null
+  const a=from?(from.site||'here'):first.value
+  let b=lastStop.value
+  if(from?.site===b)b=nextDestination(sites,itineraries[type]?.stops||[],from.site,stops.value[0])
+  if(!b||a===b)b=nextDestination(sites,itineraries[type]?.stops||[],from?.site||a,stops.value[0])
+  change(a,b,type,from)
 }
 function addVia(id){
-  setRoute([...stops.value.slice(0,-1),id,lastStop.value],origin.value)
+  const resume=playing.value
+  if(distance.value>0||origin.value){
+    const route=continueRoute(stops.value,world.value,visited.value.map(p=>p.site))
+    const pending=route.stops.slice(0,-1).filter(stop=>stop!==id)
+    setRoute([...pending,id,route.stops.at(-1)],route.origin,kind.value)
+  }else setRoute([...stops.value.slice(0,-1),id,lastStop.value],origin.value,kind.value)
+  if(resume)toggle()
 }
 function removeVia(index){
+  const active=distance.value>0||origin.value
   const ids=stops.value.slice()
-  ids.splice(index+(origin.value?0:1),1)
-  if(ids.length===2&&ids[0]===ids[1])return
-  setRoute(ids,origin.value)
+  const viaId=via.value[index]
+  const removeIndex=ids.indexOf(viaId)
+  if(removeIndex>=0)ids.splice(removeIndex,1)
+  else ids.splice(index+(origin.value?0:1),1)
+  const route=active?continueRoute(ids,world.value,visited.value.map(p=>p.site)):null
+  const next=route?.stops||ids
+  if(next.length===2&&next[0]===next[1])return
+  const resume=playing.value
+  setRoute(next,route?.origin??origin.value,kind.value)
+  if(resume)toggle()
 }
 // 经过路边地点短暂停留，继续执行下一段，直到路程全部完成。
 function walk(now){

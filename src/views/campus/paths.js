@@ -52,6 +52,24 @@ export function plan(campus,stops,origin=null){
   return {points,visits,distance,origin,meters:Math.round(distance*scale)}
 }
 
+// 编辑途中路线时保留当前位置和未经过的途经点，已走过的站点从新路线中移除。
+export function continueRoute(stops,position,visited=[]){
+  const end=stops.at(-1)
+  const passed=new Set(visited)
+  const pending=stops.slice(1,-1).filter(id=>id!==position.site&&!passed.has(id))
+  return {
+    stops:[...(position.site?[position.site]:[]),...pending,end],
+    origin:position.site?null:position
+  }
+}
+
+// 到达当前终点后切换路线类型，优先选该类型的推荐地点，并避开刚完成的起终点。
+export function nextDestination(sites,preferred,current,previousStart){
+  const candidates=[...preferred,...sites.map(site=>site.id)]
+  return candidates.find(id=>id!==current&&id!==previousStart)
+    ??candidates.find(id=>id!==current)
+}
+
 // 朝向取自当前边，接力规划时继承原边的两个端点。
 export function locate(route,travel){
   const pts=route.points,d=Math.min(route.distance,Math.max(0,travel))

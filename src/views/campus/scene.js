@@ -2,37 +2,55 @@ import * as T from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { model,landscape,rise } from './models.js'
 
-// 移动车辆、行人及管线脉冲分别跟随可见图层。
+// 选取彼此分散的主路段，避免将行人与管线动画铺满每一条道路。
+export function planTraffic(streets,{pedestrians=3,pipePulses=3}={}) {
+  const long=streets
+    .map((edge,index)=>({edge,index,length:Math.hypot(edge[1][0]-edge[0][0],edge[1][1]-edge[0][1])}))
+    .filter(path=>path.length>=125)
+    .sort((a,b)=>b.length-a.length)
+  const selected=[]
+  for(const path of long){
+    const [[x,z],[u,v]]=path.edge
+    const mx=(x+u)/2,mz=(z+v)/2
+    if(selected.every(other=>{
+      const [[a,b],[c,d]]=other.edge
+      return Math.hypot((a+c)/2-mx,(b+d)/2-mz)>225
+    }))selected.push(path)
+    if(selected.length===Math.max(pedestrians,pipePulses))break
+  }
+  return selected.map((path,index)=>({...path,pedestrian:index<pedestrians,pulse:index<pipePulses}))
+}
+
+// 只保留少量漫步人物和设备管线脉冲，不生成重复巡回车辆。
 function traffic(roads,pipes,streets) {
   const actors=[]
   const part=(parent,material,w,h,d,x,y,z)=>{
     const m=new T.Mesh(new T.BoxGeometry(w,h,d),new T.MeshBasicMaterial({color:material}))
     m.position.set(x,y,z);parent.add(m);return m
   }
-  streets.filter(([[x,z],[u,v]])=>Math.hypot(u-x,v-z)>70).forEach(([[x,z],[u,v]],i)=>{
-    for(let j=0;j<6;j++){
-      const group=new T.Group(),car=j<2,pulse=j>3
-      if(pulse) part(group,'#f4feff',24,4,4,0,5,0)
-      else if(car){
-        part(group,j?'#ffaf45':'#a6d4ff',15,5,7,0,5,0)
-        part(group,'#2c4560',9,3,6,-1,9,0)
-        part(group,'#fffcbe',2,2,6,7,5,0)
-      }else{
-        part(group,j%2?'#ff9660':'#48d0ff',3,5,3,0,7,0)
-        part(group,'#ffdbb4',3,3,3,0,11,0)
-        for (const s of [-1,1]) part(group,'#172e50',1,4,1,0,4,s)
-      }
-      const sign=j%2?1:-1, length=Math.hypot(u-x,v-z)
-      group.rotation.y=(sign>0?0:Math.PI)-Math.atan2(v-z,u-x)
-      ;(pulse?pipes:roads).add(group)
-      actors.push(time=>{
-        const fraction=(time*(pulse?90:car?42:12)/length+(i*7+j*13)*.173)%1
-        const t=sign>0?fraction:1-fraction,offset=pulse?0:sign*(car?6:15)
-        group.position.set(x+(u-x)*t+-(v-z)*offset/length,0,z+(v-z)*t+(u-x)*offset/length)
-        if(!car&&!pulse) group.children.slice(2).forEach((leg,k)=>{leg.rotation.z=Math.sin(time*8+k*Math.PI)*.65})
-      })
+  for(const path of planTraffic(streets)){
+    const {edge,index,length,pedestrian,pulse}=path
+    const [[x,z],[u,v]]=edge
+    const group=new T.Group(),lane=index%2?8:-8
+    if(pedestrian){
+      part(group,'#e45437',3.1,5,3.1,0,6,0)
+      part(group,'#ffce9c',3.6,3.6,3.6,0,10.2,0)
+      part(group,'#43785b',1.2,5,1.3,1.4,6.1,.3)
+      for(const side of [-1,1])part(group,'#263951',.9,3.2,1,side*.95,1.7,0)
     }
-  })
+    if(pulse)part(group,'#dbfbff',8,2,2,0,2,0)
+    ;(pedestrian?roads:pipes).add(group)
+    actors.push(time=>{
+      const t=(time/(pedestrian?34:66)+index*.291)%1
+      group.position.set(x+(u-x)*t-(v-z)*lane/length,pedestrian?1.2:2.6,z+(v-z)*t+(u-x)*lane/length)
+      if(pedestrian){
+        group.rotation.y=-Math.atan2(v-z,u-x)
+        group.children.forEach((part,i)=>{
+          if(i>2)part.rotation.z=Math.sin(time*4+i*Math.PI)*.26
+        })
+      }
+    })
+  }
   return t=>actors.forEach(move=>move(t))
 }
 

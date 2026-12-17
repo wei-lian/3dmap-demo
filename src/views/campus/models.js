@@ -177,7 +177,7 @@ export function landscape(scene,campus){
     geo.computeVertexNormals()
     const hill=new T.Mesh(geo,new T.MeshLambertMaterial({color:'#468766',flatShading:true}))
     hill.position.set(cx,0,cz);scene.add(hill)
-    for(let i=0;i<Math.min(w*d/130,225);i++){
+    for(let i=0;i<Math.min(w*d/310,105);i++){
       const a=random()*2-1,b=random()*2-1
       if(a*a+b*b<.89)tree(cx+w*a,altitude(a,b)-3,cz+d*b,16+random()*24)
     }
@@ -188,13 +188,14 @@ export function landscape(scene,campus){
     const strip=(batch,y,w,c,lit=false)=>batch.box((x+u)/2,y,(z+v)/2,len+w*.65,.35,w,c,lit,angle)
     strip(street,1,roadWidth+6,'#a4babe');strip(street,1.55,roadWidth,'#435065')
     strip(pipe,2.2,1.85,'#45e7ff',true)
-    for(let i=18;i<len-9;i+=22){
+    for(let i=24;i<len-12;i+=48){
       const a=x+cos*i,b=z+sin*i
-      street.box(a,1.92,b,9,.18,.75,'#ffdc8c',true,angle)
+      if(i%144===24)street.box(a,1.92,b,5,.16,.55,'#ffdc8c',true,angle)
       for(const side of [-1,1]){
+        if((Math.floor(i/48)+side+campus.name.length)%3===0)continue
         const tx=a-sin*16*side,tz=b+cos*16*side
-        if(random()>.24)tree(tx,0,tz,12+random()*12)
-        if(i%66===18){
+        if(random()>.49)tree(tx,0,tz,10+random()*9)
+        if(i%144===24){
           street.box(tx,9,tz,1,18,1,'#617890')
           street.round(tx,19,tz,4,3,4,'#ffe09c',true)
         }
