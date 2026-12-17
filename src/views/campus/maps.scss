@@ -1,0 +1,64 @@
+.atlas {
+  --ink:#eef8ff; --quiet:#9cb9d4; --rim:#87c2ff32; --glass:rgba(7,24,48,.91);
+  --top:#07162b; --tint:#6edaff; --wash:#61bbff16; --accent:#1375e5; --panel:292px;
+  height:100%; color:var(--ink); font-size:14px; background:var(--top);
+  &.paper {
+    --ink:#23463f; --quiet:#57756e; --rim:#b0b29270; --glass:rgba(255,253,243,.97);
+    --top:#fffdf4; --tint:#11745f; --wash:#427d6511; --accent:#15715d; --panel:312px;
+    font-family:'Microsoft YaHei',sans-serif;
+  }
+  button,a { display:inline-flex; align-items:center; justify-content:center; gap:7px; text-decoration:none; color:inherit; }
+  button:hover,a:hover { color:var(--tint); }
+  button { padding:0; }
+  button:disabled { cursor:default; }
+  button svg {width:18px;height:18px;flex:none}
+  header { height:68px; display:grid; grid-template-columns:1fr auto 1fr; align-items:center;padding:0 26px; border-bottom:1px solid var(--rim);position:relative;z-index:5 }
+  nav,.map-brand,.map-exit { display:flex;align-items:center;gap:12px }
+  nav { background:var(--wash);border:1px solid var(--rim);padding:4px;gap:2px;border-radius:12px }
+  nav a {padding:9px 20px;font-weight:600;border-radius:8px;color:var(--quiet)}
+  .router-link-active,.primary {background:var(--accent);color:white!important}
+  .primary { padding:11px 15px;border-radius:9px; font-weight:600; width:100%; &:hover{filter:brightness(1.12)} }
+  .map-brand strong {font: bold 25px KaiTi,serif;letter-spacing:2px}
+  .map-brand svg {color:var(--tint)}
+  .map-brand span,.map-exit button {padding-left:16px;border-left:1px solid var(--rim)}
+  .map-exit,.map-brand span {color:var(--quiet)}
+  .map-exit {justify-content:flex-end;gap:18px}
+  .map-space {position:relative;height:calc(100% - 68px);overflow:hidden;isolation:isolate}
+  .glass {background:var(--glass);backdrop-filter:blur(16px);border:1px solid var(--rim);border-radius:15px;box-shadow:0 5px 22px #03223926}
+  .map-panel {position:absolute;left:20px;top:20px;max-height:calc(100% - 70px);overflow:auto;width:var(--panel);padding:19px;scrollbar-width:thin;scrollbar-color:var(--rim) transparent;z-index:3}
+  .map-fold {position:absolute;left:calc(30px + var(--panel));top:20px;width:40px;height:40px;border-radius:11px;z-index:4}
+  &.folded .map-fold {left:20px}
+  .map-source {position:absolute;left:20px;bottom:12px;font-size:11px;color:var(--quiet);background:var(--glass);padding:4px 9px;border-radius:5px;pointer-events:none}
+  .map-tools {position:absolute;right:20px;top:50%;transform:translateY(-50%);display:grid;padding:4px}
+  .map-tools button {width:39px;height:42px;border-radius:9px;&:hover{background:var(--wash)}}
+  .map-tools button:last-child {border-top:1px solid var(--rim)}
+  .row {display:flex;align-items:center;justify-content:space-between;gap:8px}
+  h2 {font-size:19px;letter-spacing:.5px}
+  h3 {font-size:15px;margin:0}
+  small {color:var(--quiet);font-size:12px}
+  hr {border:0;border-top:1px solid var(--rim);margin:16px 0}
+  .segments {display:flex;padding:3px;background:var(--wash);border-radius:8px;margin:12px 0;gap:3px}
+  .segments button {font-size:13px;flex:1;line-height:30px;border-radius:6px;color:var(--quiet)}
+  .segments button.chosen {background:var(--accent);color:white}
+  input,select {background:var(--wash);color:var(--ink);border:1px solid var(--rim);border-radius:8px;padding:9px;font-size:14px;min-width:0}
+  select {cursor:pointer}
+  option {background:var(--top);color:var(--ink)}
+  @media(max-width:950px) {
+    .map-brand span,.map-exit span{display:none}
+    header{padding:0 15px}
+  }
+  @media(max-width:760px) {
+    --panel:min(312px,calc(100vw - 72px))!important;
+    header {height:58px;padding:0 10px}
+    .map-space {height:calc(100% - 58px)}
+    .map-brand strong,.map-exit button {display:none}
+    nav a {font-size:13px;padding:7px 10px}
+    .map-panel {left:10px;top:10px;max-height:calc(100% - 85px);padding:14px}
+    .map-fold {left:calc(17px + var(--panel));top:10px}
+    &.folded .map-fold {left:10px}
+    .map-source {left:8px;bottom:5px;font-size:10px}
+    .map-tools {right:10px;top:72px;transform:none;display:flex}
+    .map-tools button {width:36px;height:36px}
+    .map-tools button:last-child {border-top:none;border-left:1px solid var(--rim)}
+  }
+}
