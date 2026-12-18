@@ -1,11 +1,14 @@
 <script setup>
 import { ArrowLeft, LocateFixed, X } from 'lucide-vue-next'
-defineProps({ title: String, category: String, backLabel: String, locate: Boolean })
+import { ref, watch } from 'vue'
+const panel = ref()
+const props = defineProps({ title: String, category: String, backLabel: String, locate: Boolean })
 defineEmits(['back','close','locate'])
+watch(() => props.title, () => panel.value?.scrollTo(0, 0), {flush:'post'})
 </script>
 
 <template>
-  <aside class="glass spatial-panel" :aria-label="title + '详情'" @click.stop>
+  <aside ref="panel" class="glass spatial-panel" :aria-label="title + '详情'" @click.stop>
     <div class="sheet-heading">
       <div class="row">
         <button v-if="backLabel" class="return" @click="$emit('back')"><ArrowLeft/>{{ backLabel }}</button>
@@ -24,7 +27,7 @@ defineEmits(['back','close','locate'])
 <style lang="scss">
 .atlas .spatial-panel {
   position:absolute;top:20px;right:20px;z-index:3;width:var(--sheet);
-  max-height:calc(100% - 40px);overflow:auto;scrollbar-width:thin;scrollbar-color:var(--rim) transparent;
+  max-height:calc(100% - 40px);overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--rim) transparent;
   box-shadow:0 12px 48px #00132240;animation:sheet-in .24s ease-out;
   .sheet-heading {position:sticky;top:0;z-index:1;padding:13px 18px 15px;background:linear-gradient(110deg,var(--wash),transparent),var(--top);border-bottom:1px solid var(--rim)}
   h2 {font-size:21px;line-height:1.3;margin:6px 0 0;letter-spacing:.3px}
@@ -35,10 +38,20 @@ defineEmits(['back','close','locate'])
   .sheet-controls button {width:29px;height:29px;background:var(--wash);border-radius:8px}
   .sheet-body {padding:16px 18px 18px}
   .sheet-heading svg {width:16px;height:16px}
+  @media(min-width:1400px){
+    .sheet-heading {padding:15px 22px 16px}
+    .sheet-body {padding:18px 22px 22px}
+    .eyebrow,.return {font-size:15px}
+    h2 {font-size:25px}
+    .sheet-heading svg {width:19px;height:19px}
+    .sheet-controls button {width:35px;height:35px}
+  }
   @media(max-width:760px){
     top:auto;bottom:9px;right:9px;width:calc(100% - 18px);max-height:42%;
-    .sheet-heading {padding:7px 14px 9px;display:flex;flex-direction:row-reverse;align-items:center;justify-content:space-between;gap:6px}
-    .sheet-heading .row {flex:none}
+    .sheet-heading {padding:7px 14px 9px}
+    .sheet-heading .row {justify-content:flex-end}
+    .sheet-heading .return {margin-right:auto}
+    .sheet-heading:not(:has(.return)) h2 {margin:-26px 74px 0 0;padding-bottom:4px}
     .eyebrow {display:none}
     h2 {font-size:16px;margin:0}
     .sheet-body {padding:12px 14px}

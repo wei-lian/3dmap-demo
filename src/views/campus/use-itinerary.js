@@ -1,11 +1,12 @@
 import { computed, ref, shallowRef } from 'vue'
-import { itineraries, modes } from './campus-data.js'
+import { itineraries } from './campus-data.js'
 import { continueRoute, locate, nextDestination, plan } from './paths.js'
 
-const suggestions = { normal: [], scenic: ['hill', 'lake'], visit: ['hall', 'class'] }
+const suggestions = { custom: [], normal: [], scenic: ['hill', 'lake'], visit: ['hall', 'class'] }
 
 // 起点是路段中点时，origin 单独保存该坐标和路段，stops 仅包含真实地点。
 export function useItinerary(campus, { beforeChange, afterChange } = {}) {
+  const tours = campus.tours ?? itineraries
   const initial = ['gate', ...suggestions.visit, 'library']
   const route = shallowRef({
     stops: initial, kind: 'visit', manual: [], line: plan(campus, initial)
@@ -46,44 +47,35 @@ export function useItinerary(campus, { beforeChange, afterChange } = {}) {
     return true
   }
 
-  // 显式选择起点允许移到指定位置。切换路线风格只替换推荐站，不清除手动添加的途经点。
-  function change(a, b, type = 'normal') {
-    if (!valid(a) || !valid(b) || a === b || !Object.hasOwn(modes, type)) return false
-    const keep = manual.value.filter(id => id !== a && id !== b)
-    const recommended = suggestions[type].filter(id => id !== a && !keep.includes(id))
-    return apply({ site: a }, [...recommended, ...keep], b, type, keep)
+  // 手动经停点保留原顺序。切换路线仅替换推荐站，已走完的路线从当前位置续接。
+  function replan(start, end, type) {
+    if (!Object.hasOwn(suggestions, type)) return false
+    const keep = manual.value.filter(id => id !== end)
+    const recommended = suggestions[type].filter(id => id !== start.site && !keep.includes(id))
+    if (start.site === end && !keep.length) {
+      end = nextDestination(campus.sites, recommended, start.site, first.value)
+    }
+    return apply(start, [...recommended, ...keep], end, type, keep)
   }
 
-  // 多站点行程用于编辑起点、终点和途经点。途中出发时沿用路边精确坐标。
-  function setStops(ids, from = null, type = 'custom', manualStops = []) {
-    if (!Array.isArray(ids) || ids.length < 2 || !ids.every(valid) || !Object.hasOwn(modes, type) && type !== 'custom' && type !== 'tour') return false
-    const start = from || { site: ids[0] }
-    const ordered = start.site && ids[0] === start.site ? ids.slice(1) : ids.slice()
-    if (!ordered.length || ordered.at(-1) === start.site && ordered.length === 1) return false
-    return apply(start, ordered.slice(0, -1), ordered.at(-1), type, manualStops)
+  // 只有显式编辑起点才允许把人物移动到其他位置。
+  function change(a, b, type = kind.value === 'custom' ? 'custom' : 'normal') {
+    if (!valid(a) || !valid(b) || a === b) return false
+    return replan({ site: a }, b, type)
   }
 
   function selectMode(type) {
-    if (!Object.hasOwn(modes, type)) return false
-    const here = world.value
-    const keep = manual.value
-    const recommended = suggestions[type].filter(id => id !== here.site && !keep.includes(id))
-    const end = done.value || here.site === lastStop.value
-      ? nextDestination(campus.sites, recommended, here.site, first.value)
-      : lastStop.value
-    return apply(here, [...recommended, ...keep], end, type, keep)
+    return replan(world.value, lastStop.value, type)
   }
 
-  // 更换终点沿用未完成的行程。点击“走到这里”立即出发，仍保留用户指定的经停点。
-  function changeEnd(id) {
+  // 手动选择终点只沿用尚未抵达的自选站，点击“走到这里”则同步开始播放。
+  function changeEnd(id, autoplay = false) {
     if (!valid(id) || id === world.value.site) return false
-    return apply(world.value, via.value, id, kind.value, manual.value)
+    return apply(world.value, manual.value, id, 'custom', manual.value, autoplay)
   }
 
   function goTo(id) {
-    if (!valid(id) || id === world.value.site) return false
-    const remaining = id === lastStop.value ? via.value : manual.value
-    return apply(world.value, remaining, id, 'custom', manual.value, true)
+    return changeEnd(id, true)
   }
 
   function addVia(id) {
@@ -97,6 +89,12 @@ export function useItinerary(campus, { beforeChange, afterChange } = {}) {
     return apply(world.value, pending, lastStop.value, kind.value, manual.value.filter(id => pending.includes(id)))
   }
 
+  // 一次性清除剩余经停点，保持当前位置、目的地和原来的播放状态。
+  function clearVia() {
+    if (!via.value.length) return false
+    return apply(world.value, [], lastStop.value, 'custom')
+  }
+
   function reverse() {
     if (origin.value) return false
     const pending = stops.value.slice(1, -1).reverse()
@@ -105,9 +103,9 @@ export function useItinerary(campus, { beforeChange, afterChange } = {}) {
 
   // 预设行程保留参观点及最终站。人物已离开入口时，从现场接入路线，省去起点跳转。
   function startTour(key, viaId) {
-    if (!Object.hasOwn(itineraries, key) || (viaId != null && !valid(viaId))) return false
+    if (!Object.hasOwn(tours, key) || (viaId != null && !valid(viaId))) return false
     const here = world.value
-    const preset = itineraries[key].stops
+    const preset = tours[key].stops
     const pending = preset.slice(1, -1).filter(id => id !== here.site)
     if (viaId && viaId !== here.site && !pending.includes(viaId)) pending.unshift(viaId)
     return apply(here, pending, preset.at(-1), 'tour', [], true)
@@ -115,6 +113,6 @@ export function useItinerary(campus, { beforeChange, afterChange } = {}) {
 
   return {
     stops, origin, kind, distance, line, world, visited, done, first, lastStop, via, available,
-    change, setStops, changeEnd, selectMode, addVia, removeVia, reverse, startTour, goTo
+    change, changeEnd, selectMode, addVia, removeVia, clearVia, reverse, startTour, goTo
   }
 }

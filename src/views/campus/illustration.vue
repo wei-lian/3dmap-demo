@@ -3,12 +3,17 @@ import { computed } from 'vue'
 import { project,groundMatrix } from './paths.js'
 import { roadWidth } from './campus-data.js'
 import PaperBuilding from './paper-building.vue'
+import PaperDistrict from './paper-district.vue'
+import { riverBanks, townPlan } from './district-layout.js'
 import NanshanDetails from './nanshan-details.vue'
 const {campus,route,active}=defineProps({campus:Object,route:Array,active:String})
 const emit=defineEmits(['explore','hover'])
 const [tx,tz,tw,td]=campus.track
 const [gx,gz]=campus.nodes.gate
 const detailed=campus.key==='nanshan'
+const waterShapes=riverBanks(campus)
+const neighborhood=townPlan(campus)
+const crossings=neighborhood.roads.filter(r=>r.crossing).map(r=>'M'+r.a+'L'+r.b).join('')
 const waterSite=i=>campus.key==='hexi'&&i===0?'hill':'lake'
 // 所有地标共享命中逻辑。在同一建筑的窗、瓦片、立面之间移动只触发一次悬停。
 let hovered=''
@@ -78,9 +83,9 @@ function tree(x,z,height=0,scale=.7+random()*.55){
   const kind=detailed?(n>.93?'blossom':n>.81?'pine':n>.68?'cypress':n>.56?'willow':n>.43?'maple':n>.3?'lime':n>.18?'bush':'elm'):(n>.87?'blossom':n>.57?'pine':n>.33?'lime':'elm')
   trees.push({...p,scale,kind,rotation:detailed?Math.round((random()-.5)*(kind==='cypress'?14:54)):0,shade:detailed?Math.floor(random()*3):1})
 }
-for(let i=0;i<(detailed?285:620);i++){
-  const x=random()*2130-450,z=random()*1550-290
-  if(x<65||x>1100||z<40||z>841)tree(x,z,0,detailed?.64+random()*.5:.7+random()*.55)
+for(let i=0;i<(detailed?55:152);i++){
+  const x=random()*1140,z=random()*809
+  if(x<65||x>1100||z<40||z>780)tree(x,z,0,detailed?.64+random()*.5:.7+random()*.55)
 }
 for(const [[x,z],[u,v]] of campus.streets){
   const len=Math.hypot(u-x,v-z)
@@ -191,13 +196,19 @@ trees.sort((a,b)=>a.z-b.z)
         <rect width="12" height="12" fill="#66ab65"/><rect y="12" width="12" height="12" fill="#79bb70"/>
       </pattern>
     </defs>
+    <rect x="-5900" y="-4800" width="13000" height="10400" :fill="detailed?'#cbdca0':'#dcebc2'" pointer-events="none"/>
+    <PaperDistrict :campus="campus" :layout="neighborhood"/>
     <g class="terrain" :transform="groundMatrix">
-      <rect x="-3000" y="-3000" width="7200" height="7500" :fill="detailed?'#cbdca0':'#dcebc2'"/>
       <polygon :points="campus.boundary.join(' ')" :fill="detailed?'#dce8b4':'url(#meadow)'" :stroke="detailed?'#7da15f':'#8ab064'" stroke-width="7"/>
-      <rect x="-740" y="-620" width="2900" height="2100" :fill="detailed?'url(#nanshan-grass)':'url(#grass)'" :opacity="detailed ? .46 : .65"/>
-      <g v-for="(water,i) in campus.water" :key="i" :data-site="waterSite(i)" :class="{selected:active===waterSite(i)}">
+      <polygon :points="campus.boundary.join(' ')" :fill="detailed?'url(#nanshan-grass)':'url(#grass)'" :opacity="detailed ? .46 : .65"/>
+      <g v-for="(water,i) in waterShapes" :key="i" :data-site="waterSite(i)" :class="{selected:active===waterSite(i)}">
         <polygon :points="water.join(' ')" :fill="detailed?'url(#nanshan-lake)':'#74c7cb'" stroke="#4ba7a0" stroke-width="9"/>
         <polygon :points="water.join(' ')" fill="url(#wave)" stroke="#c2ebca" stroke-width="3"/>
+      </g>
+      <g v-if="crossings" fill="none" pointer-events="none">
+        <path :d="crossings" stroke="#897762" stroke-width="26"/>
+        <path :d="crossings" stroke="#eed5af" stroke-width="22"/>
+        <path :d="crossings" stroke="#c9b18f" stroke-linecap="butt" stroke-width="19" stroke-dasharray="1 7"/>
       </g>
       <g v-for="([x,z,w,d,h],i) in campus.hills" :key="i" class="mountain" data-site="hill" :class="{selected:active==='hill'}">
         <ellipse v-for="j in 6" :key="j" :cx="x-j*h*.056" :cy="z-j*h*.11" :rx="w*(1.12-j*.135)" :ry="d*(1.12-j*.135)"
@@ -226,10 +237,6 @@ trees.sort((a,b)=>a.z-b.z)
           </g>
         </g>
       </g>
-      <g v-for="([x,z,w,d],i) in campus.extras" :key="i" :transform="'translate('+x+' '+z+')'">
-        <rect :x="-w/2" :y="-d/2" :width="w" :height="d" fill="#f9e9bd" stroke="#927858"/>
-        <rect :x="-w/2-2" :y="-d/2-9" :width="w+4" :height="d" fill="#879f93" stroke="#536c60"/>
-      </g>
       <template v-if="!detailed">
         <g class="roads" v-for="(color,i) in ['#aeaa76','#fff6ce','#e9cf9e']" :key="i" :stroke="color" :stroke-width="roadWidth+[8,5,-1][i]">
           <path v-for="(segment,j) in campus.streets" :key="j" :d="'M'+segment.join('L')"/>
@@ -243,6 +250,10 @@ trees.sort((a,b)=>a.z-b.z)
       </g>
       <NanshanDetails v-if="detailed" :campus="campus" layer="paths"/>
       <NanshanDetails v-if="detailed" :campus="campus" layer="furniture"/>
+    </g>
+    <g v-once pointer-events="none">
+      <use v-for="([x,z,w,d],i) in campus.extras" :key="i" :href="d>32?'#flats':'#tilehouse'"
+        :color="d>32?'#f5e0b7':'#638084'" :transform="locate(x,z+d*.16)+' scale('+(w/75)+' '+(d>32?.72:.61)+')'"/>
     </g>
     <g v-once class="trees" pointer-events="none">
       <use v-for="(t,i) in trees" :key="i" :href="'#'+t.kind" :transform="'translate('+t.x+' '+t.z+') rotate('+t.rotation+') scale('+t.scale+')'" :opacity="t.shade===0 ? .9 : 1"/>
@@ -280,7 +291,7 @@ trees.sort((a,b)=>a.z-b.z)
 .drawing [data-site] {cursor:pointer}
 .villa {transition:transform .35s,opacity .35s}
 .drawing .cutaway {transform:scaleY(.53);opacity:.78}
-.drawing .cutaway:hover {transform:none;opacity:1}
+.drawing .cutaway:hover {opacity:1}
 .drawing [data-site]:hover {filter:drop-shadow(0 0 4px #ff9e34) brightness(1.08)}
 .drawing [data-site].selected {filter:drop-shadow(0 0 2px #fff8bf) drop-shadow(0 0 6px #eb8716) brightness(1.07)}
 .paper-map.autumn .trees{filter:hue-rotate(-49deg) saturate(1.45)}

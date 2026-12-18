@@ -1,6 +1,10 @@
 import * as T from 'three'
 import { floorHeight,roadWidth } from './campus-data.js'
 import { furnishFloor, buildEquipment } from './interior.js'
+import { plantCampus } from './scenery.js'
+import { groundCover } from './landscape-textures.js'
+import { riverBanks } from './district-layout.js'
+export { createPedestrian } from './scenery.js'
 
 // 同一批静态构件按几何体和材质合并成实例，避免为每扇窗和每棵树单独绘制。
 function batch(parent,indoor=false) {
@@ -138,69 +142,66 @@ export function model(b,parent){
 
 
 // 自定义地块及水系共用校区多边形数据，三维模型与手绘底图保持一致。
-function surface(scene,points,y,color) {
+function surface(scene,points,y,color,map) {
   const shape=new T.Shape(points.map(([x,z])=>new T.Vector2(x,-z)))
-  const m=new T.Mesh(new T.ShapeGeometry(shape),new T.MeshLambertMaterial({color,side:T.DoubleSide}))
+  const m=new T.Mesh(new T.ShapeGeometry(shape),new T.MeshLambertMaterial({color,map,side:T.DoubleSide}))
   m.rotation.x=-Math.PI/2;m.position.y=y;scene.add(m)
 }
 export function landscape(scene,campus){
   const roads=new T.Group(),pipes=new T.Group(),context=new T.Group()
   scene.add(roads,pipes,context)
   const ground=batch(scene),build=batch(context),street=batch(roads),pipe=batch(pipes)
-  const random=randomSeed(1714)
-  ground.box(600,-4,410,6400,6,6300,'#436070')
-  surface(scene,campus.boundary,0,'#52876c')
-  for(const shape of campus.water)surface(scene,shape,.52,'#27afcd')
-  for(let x=-1480;x<2650;x+=147)for(let z=-1300;z<2220;z+=132){
-    if(x>-110&&x<1270&&z>-90&&z<910)continue
-    const h=8+random()**3*97
-    ground.box(x,h/2-2,z,75+random()*44,h,76,'#486884')
-    ground.box(x,h-1,z,50,7,52,'#324e68')
-    ground.box(x,-.5,z,136,2,123,'#365471')
-  }
+  ground.box(600,-5,410,13800,6,13800,'#456c62')
+  const grass=groundCover(),water=campus.water.length?groundCover(true):null
+  surface(scene,campus.boundary,0,'#619777',grass)
+  for(const shape of riverBanks(campus))surface(scene,shape,.52,'#24aec3',water)
+  // 配楼低于主楼，按进深区分瓦顶小楼和带机房的平顶楼。
   for(const [x,z,w,d] of campus.extras){
-    build.box(x,13,z,w,26,d,'#a9bfd4')
-    build.box(x,27,z,w+3,3,d+3,'#51677b')
-    for(let i=0;i<3;i++)build.box(x,5+i*8,z+d/2,w-6,3,1,'#537f9d',true)
-  }
-  function tree(x,y,z,size) {
-    ground.box(x,y+size*.3,z,1.8,size*.6,1.8,'#644e39')
-    ground.crown(x,y+size*.77,z,size*.75,size,size*.81,['#62b674','#2e846b','#58916a','#3b9d86'][Math.floor(random()*4)])
-  }
-  // 采样连续的椭圆山体生成高度网格，树干下端与山坡相接。
-  for(const [cx,cz,w,d,h] of campus.hills){
-    function altitude(a,b){
-      const r=Math.max(0,1-a*a-b*b)
-      return h*r*r*(.91+.1*Math.sin(a*6+b*3)+.12*Math.cos(b*8))-.6
+    const levels=d>32?3:2, h=levels*8+2
+    build.box(x,h/2,z,w,h,d,levels===3?'#c1cdd2':'#decfb8')
+    build.box(x,h+.5,z,w+3,1.8,d+3,'#485f71')
+    if(levels===2){
+      for(const side of [-1,1])for(let j=0;j<5;j++){
+        build.box(x,h+1.4+(4-j)*.87,z+side*(j+.5)*d/10,w+2,1.1,d/10+.18,j%2?'#65788a':'#5a7080')
+      }
+      build.box(x,h+5.9,z,w+4,1.25,1.6,'#364e65')
+    }else{
+      build.box(x,h+1.7,z,w-6,.7,d-6,'#8a9aa1')
+      build.box(x+w*.25,h+3,z-d*.19,w*.26,4,8,'#d4dbdb')
+      for(let i=0;i<3;i++)build.box(x-w*.21,h+2.4,z-7+i*7,w*.3,.6,5.7,'#315a76')
     }
-    const geo=new T.PlaneGeometry(2*w,2*d,34,34)
-    geo.rotateX(-Math.PI/2)
-    const p=geo.attributes.position
-    for(let i=0;i<p.count;i++)p.setY(i,altitude(p.getX(i)/w,p.getZ(i)/d))
-    geo.computeVertexNormals()
-    const hill=new T.Mesh(geo,new T.MeshLambertMaterial({color:'#468766',flatShading:true}))
-    hill.position.set(cx,0,cz);scene.add(hill)
-    for(let i=0;i<Math.min(w*d/310,105);i++){
-      const a=random()*2-1,b=random()*2-1
-      if(a*a+b*b<.89)tree(cx+w*a,altitude(a,b)-3,cz+d*b,16+random()*24)
+    for(const side of [-1,1])for(let i=0;i<levels;i++){
+      for(let dx=6;dx<w-3;dx+=9){
+        build.box(x-w/2+dx,5+i*8,z+side*d/2,5.8,4,.8,'#54738b',true)
+      }
+      for(let dz=6;dz<d-3;dz+=9){
+        build.box(x+side*w/2,5+i*8,z-d/2+dz,.8,4,4.8,'#4a657a',true)
+      }
+      build.box(x,8+i*8,z+side*d/2,w,.75,1.8,'#f1eadf')
     }
+    build.box(x,3,z+d/2+1,10,6,1.5,'#324e68')
+    build.box(x,7,z+d/2+3,16,1,7,'#e9dfbf')
   }
+  plantCampus(scene,campus,randomSeed(14719),grass)
   for(const [[x,z],[u,v]] of campus.streets){
     const len=Math.hypot(u-x,v-z),angle=-Math.atan2(v-z,u-x)
     const cos=(u-x)/len,sin=(v-z)/len
     const strip=(batch,y,w,c,lit=false)=>batch.box((x+u)/2,y,(z+v)/2,len+w*.65,.35,w,c,lit,angle)
     strip(street,1,roadWidth+6,'#a4babe');strip(street,1.55,roadWidth,'#435065')
-    strip(pipe,2.2,1.85,'#45e7ff',true)
+    strip(pipe,2.2,.92,'#45e7ff',true)
     for(let i=24;i<len-12;i+=48){
       const a=x+cos*i,b=z+sin*i
       if(i%144===24)street.box(a,1.92,b,5,.16,.55,'#ffdc8c',true,angle)
       for(const side of [-1,1]){
-        if((Math.floor(i/48)+side+campus.name.length)%3===0)continue
         const tx=a-sin*16*side,tz=b+cos*16*side
-        if(random()>.49)tree(tx,0,tz,10+random()*9)
         if(i%144===24){
-          street.box(tx,9,tz,1,18,1,'#617890')
-          street.round(tx,19,tz,4,3,4,'#ffe09c',true)
+          street.round(tx,1.1,tz,1.15,2.2,1.15,'#304453')
+          street.round(tx,9,tz,.52,17,.52,'#53687b')
+          street.round(tx,17,tz,2.12,.37,2.12,'#2a4152')
+          street.round(tx,18,tz,1.7,1.7,1.7,'#fff1c7',true)
+          street.round(tx,18.92,tz,2.4,.26,2.4,'#2a4152')
+          street.cone(tx,19.43,tz,2.4,.84,2.4,'#435969')
+          for(const s of [-1,1])street.box(tx+s*.84,18,tz,.12,1.7,.15,'#304453')
         }
       }
     }

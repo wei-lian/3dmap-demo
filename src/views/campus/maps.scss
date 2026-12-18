@@ -1,10 +1,11 @@
 .atlas {
   --ink:#eef8ff; --quiet:#9cb9d4; --rim:#87c2ff32; --glass:rgba(7,24,48,.91);
-  --top:#07162b; --tint:#6edaff; --wash:#61bbff16; --accent:#1375e5; --panel:292px;
+  --top:#07162b; --tint:#6edaff; --wash:#61bbff16; --accent:#1375e5; --panel:clamp(292px,22vw,420px);
+  --sheet:clamp(340px,23.5vw,444px);
   height:100%; color:var(--ink); font-size:14px; background:var(--top);
   &.paper {
     --ink:#23463f; --quiet:#57756e; --rim:#b0b29270; --glass:rgba(255,253,243,.97);
-    --top:#fffdf4; --tint:#11745f; --wash:#427d6511; --accent:#15715d; --panel:312px;
+    --top:#fffdf4; --tint:#11745f; --wash:#427d6511; --accent:#15715d; --panel:clamp(312px,22vw,420px);
     font-family:'Microsoft YaHei',sans-serif;
   }
   button,a { display:inline-flex; align-items:center; justify-content:center; gap:7px; text-decoration:none; color:inherit; }
@@ -25,11 +26,11 @@
   .map-exit {justify-content:flex-end;gap:18px}
   .map-space {position:relative;height:calc(100% - 68px);overflow:hidden;isolation:isolate}
   .glass {background:var(--glass);backdrop-filter:blur(16px);border:1px solid var(--rim);border-radius:15px;box-shadow:0 5px 22px #03223926}
-  .map-panel {position:absolute;left:20px;top:20px;max-height:calc(100% - 70px);overflow:auto;width:var(--panel);padding:19px;scrollbar-width:thin;scrollbar-color:var(--rim) transparent;z-index:3}
+  .map-panel {position:absolute;left:20px;top:20px;max-height:calc(100% - 70px);overflow:auto;overscroll-behavior:contain;width:var(--panel);padding:clamp(16px,1.2vw,23px);scrollbar-width:thin;scrollbar-color:var(--rim) transparent;z-index:3}
   .map-fold {position:absolute;left:calc(30px + var(--panel));top:20px;width:40px;height:40px;border-radius:11px;z-index:4}
   &.folded .map-fold {left:20px}
   .map-source {position:absolute;left:20px;bottom:12px;font-size:11px;color:var(--quiet);background:var(--glass);padding:4px 9px;border-radius:5px;pointer-events:none}
-  .map-tools {position:absolute;right:20px;top:50%;transform:translateY(-50%);display:grid;padding:4px}
+  .map-tools {position:absolute;z-index:1;right:20px;top:50%;transform:translateY(-50%);display:grid;padding:4px}
   .map-tools button {width:39px;height:42px;border-radius:9px;&:hover{background:var(--wash)}}
   .map-tools button:last-child {border-top:1px solid var(--rim)}
   .row {display:flex;align-items:center;justify-content:space-between;gap:8px}
@@ -48,7 +49,7 @@
     header{padding:0 15px}
   }
   @media(max-width:760px) {
-    --panel:min(312px,calc(100vw - 72px))!important;
+    --panel:min(350px,calc(100vw - 68px))!important;
     header {height:58px;padding:0 10px}
     .map-space {height:calc(100% - 58px)}
     .map-brand strong,.map-exit button {display:none}
@@ -74,22 +75,27 @@
 }
 
 .atlas {
-  --sheet:340px;
   button:focus-visible, a:focus-visible, [role="button"]:focus-visible {outline:2px solid var(--tint);outline-offset:3px}
   button:disabled{opacity:.48}
+  @media(min-width:1400px) {
+    .map-panel {font-size:16px}
+    .map-panel h2 {font-size:23px}
+    .map-panel h3 {font-size:18px}
+    .map-panel small {font-size:14px}
+    .map-panel .segments button {font-size:15px;line-height:35px}
+    .map-panel select,.map-panel input {font-size:16px}
+    .map-tools button {width:43px;height:46px}
+    .map-source {font-size:12px}
+  }
   .map-fold,.map-tools,.scenery,.environment,.layer-menu {transition:right .28s ease}
   &.has-detail {
     .map-tools,.scenery,.environment,.layer-menu {right:calc(var(--sheet) + 30px)}
-    .park-camera {left:calc((100% - var(--sheet))/2);max-width:calc(100% - var(--sheet) - 24px);flex-wrap:wrap;justify-content:center}
-    .map-source {max-width:calc(100% - 380px)}
-  }
-  @media(max-width:930px) and (min-width:761px){
-    &.has-detail .park-camera {max-width:calc(100% - 385px);flex-wrap:wrap;justify-content:center}
+    .map-source {max-width:calc(100% - var(--sheet) - 40px)}
   }
   @media(max-width:760px){
+    &:not(.folded) :is(.map-tools,.scenery,.environment,.layer-menu,.park-camera){visibility:hidden}
     &.has-detail {
       .map-tools,.scenery,.environment,.layer-menu {right:10px}
-      .park-camera {bottom:calc(42% + 22px);left:50%}
       .map-source {display:none}
     }
   }

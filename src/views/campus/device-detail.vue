@@ -4,7 +4,6 @@ import {
   Activity, ArrowUpRight, Cable, ChevronRight, Focus, History, MapPin,
   Network, PlugZap, RadioTower, Unplug, Wrench, X,
 } from 'lucide-vue-next'
-import { statuses } from './models.js'
 import { samples, sampleInterval, trendOption, windows } from './device-history.js'
 
 const ChartView = defineAsyncComponent(() => import('../../components/chart-view.vue'))
@@ -12,14 +11,29 @@ const props = defineProps({
   device: { type: Object, required: true },
   building: { type: Object, required: true },
   tick: { type: Number, required: true },
+  paper: Boolean,
 })
 const emit = defineEmits(['locate', 'select'])
 const offline = computed(() => props.device.state === '离线')
-const color = computed(() => statuses[props.device.state])
+// 深浅底色分别使用高对比度色值，手绘模式无需加载三维模型。
+const statuses = computed(() => props.paper
+  ? { 在线: '#096d52', 预警: '#a7480d', 异常: '#b51e36', 离线: '#48596d' }
+  : { 在线: '#35f3bd', 预警: '#ffae41', 异常: '#ff5168', 离线: '#b3c1d3' })
+const color = computed(() => statuses.value[props.device.state])
 const epoch = Date.now() - props.tick * sampleInterval
 const live = computed(() => samples(props.device, offline.value ? 0 : props.tick, epoch))
 const current = computed(() => live.value.at(-1))
-const trend = computed(() => trendOption(props.device, live.value, color.value))
+function plotOptions(rows, expanded = false) {
+  const option = trendOption(props.device, rows, color.value, expanded)
+  const label = { fontSize: expanded ? 14 : 13, color: props.paper ? '#45675f' : '#acc6dd' }
+  Object.assign(option.xAxis.axisLabel, label)
+  Object.assign(option.yAxis.axisLabel, label)
+  option.grid = { left: 43, right: 34, top: 14, bottom: 28 }
+  option.tooltip.textStyle.fontSize = 14
+  if (props.paper) option.yAxis.splitLine.lineStyle.color = '#45675f40'
+  return option
+}
+const trend = computed(() => plotOptions(live.value))
 
 const tabs = [
   { id: 'location', name: '设备位置', icon: MapPin },
@@ -58,7 +72,7 @@ const dialog = ref()
 const snapshot = ref(null)
 const selectedWindow = ref(0)
 const history = computed(() => samples(props.device, snapshot.value, epoch, windows[selectedWindow.value]))
-const chart = computed(() => trendOption(props.device, history.value, color.value, true))
+const chart = computed(() => plotOptions(history.value, true))
 const summary = computed(() => {
   const values = history.value.map(row => row.value)
   return {
@@ -80,14 +94,14 @@ watch(() => props.device.id, () => {
 </script>
 
 <template>
-  <section class="device-detail">
+  <section class="device-detail" :class="{ 'paper-device': paper }">
     <div class="identity">
       <code>{{ device.id }}</code>
       <b class="signal">{{ device.state }}</b>
     </div>
     <div class="address">
       <span><MapPin/>{{ building.name }} · {{ device.floor }}F</span>
-      <button class="locate" @click="emit('locate')"><Focus/>定位设备</button>
+      <button class="locate" @click="emit('locate')"><Focus/>{{ paper ? '定位建筑' : '定位设备' }}</button>
     </div>
 
     <div class="readings">
@@ -122,9 +136,9 @@ watch(() => props.device.id, () => {
     </div>
     <div v-if="tab === 'location'" class="location">
       <svg viewBox="0 0 120 68" role="img" :aria-label="device.floor + ' 层设备位置示意'">
-        <rect x="2" y="2" width="116" height="64" rx="4" fill="#113856" stroke="#6599b7"/>
-        <path d="M2 28H25M35 28H54M66 28H85M95 28H118M42 2V28M78 2V28M60 42V66" stroke="#517fa1" fill="none" stroke-width="2"/>
-        <path d="M8 35H112" stroke="#81abc2" stroke-dasharray="2 4"/>
+        <rect x="2" y="2" width="116" height="64" rx="4" fill="var(--wash)" stroke="var(--quiet)"/>
+        <path d="M2 28H25M35 28H54M66 28H85M95 28H118M42 2V28M78 2V28M60 42V66" stroke="var(--quiet)" opacity=".65" fill="none" stroke-width="2"/>
+        <path d="M8 35H112" stroke="var(--quiet)" stroke-dasharray="2 4"/>
         <g v-for="d in floor.devices" :key="d.id"
           :transform="'translate(' + (60 + 116 * d.x / building.w) + ' ' + (34 + 64 * d.z / building.d) + ')'">
           <circle v-if="device.id === d.id" r="9" fill="none" :stroke="color"/>
@@ -157,7 +171,7 @@ watch(() => props.device.id, () => {
     <div v-else class="related">
       <button v-for="d in related" :key="d.id" @click="emit('select', d)">
         <span>{{ d.name }} · {{ d.floor }}F<code>{{ d.id }}</code></span>
-        <small>{{ d.state }}</small><ChevronRight/>
+        <small :style="{ color: statuses[d.state] }">{{ d.state }}</small><ChevronRight/>
       </button>
       <small v-if="!related.length">楼内暂无同层或同类设备</small>
     </div>
@@ -200,124 +214,152 @@ watch(() => props.device.id, () => {
 
 <style scoped lang="scss">
 .device-detail {
+  container: device / inline-size;
   --led: v-bind(color);
-  --link: #78e4ff;
-  --line: #89caf02e;
-  color: #e6f6ff;
-  font-size: 13px;
+  --muted: #acc6dd;
+  --success: #6de6c1;
+  --warning: #ffbb6b;
+  --dialog: #091b31;
+  --table-heading: #143553;
+  &.paper-device {
+    --muted: #466960;
+    --success: #096d52;
+    --warning: #a7480d;
+    --dialog: #fffdf4;
+    --table-heading: #e9efde;
+  }
+  color: var(--ink);
+  font-size: 16px;
   font-variant-numeric: tabular-nums;
   line-height: 1.5;
-  padding-top: 8px;
-  code { color: #a3c5dc; font: 12px/1.5 Consolas, monospace; overflow-wrap: anywhere }
-  small { font-size: 12px; color: #9fbfd7 }
-  button { background: transparent; font-size: 12px; gap: 5px; color: var(--link) }
-  button:hover { color: white }
-  button svg, span svg, .caption svg { width: 15px; height: 15px; flex: none }
+  code { color: var(--muted); font: 14px/1.5 Consolas, monospace; overflow-wrap: anywhere }
+  small { font-size: 14px; color: var(--muted) }
+  button { background: transparent; font-size: 15px; gap: 6px; color: var(--tint) }
+  button:hover { color: var(--ink) }
+  button svg, span svg, .caption svg { width: 17px; height: 17px; flex: none }
   .identity, .address, .trend-heading, .dialog-title, .filter, .circuit li {
     display: flex; align-items: center; justify-content: space-between; gap: 8px;
   }
   .signal {
-    display: flex; align-items: center; color: var(--led); gap: 6px; flex: none;
-    &::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; box-shadow: 0 0 9px currentColor }
+    display: flex; align-items: center; color: var(--led); gap: 7px; flex: none;
+    &::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: currentColor; box-shadow: 0 0 8px currentColor }
   }
   .address {
-    margin: 9px 0 12px;
-    span { display: flex; align-items: center; gap: 5px; font-size: 12px }
-    svg { color: var(--link) }
-    .locate { padding: 6px 8px; border-radius: 7px; border: 1px solid #55c8ed50; background: #108cb22b; flex: none }
-    .locate:hover { background: #1492c059 }
+    margin: 10px 0 14px;
+    span { display: flex; align-items: center; gap: 6px; font-size: 15px }
+    svg { color: var(--tint) }
+    .locate { min-height: 40px; padding: 7px 11px; border-radius: 9px; border: 1px solid var(--rim); background: var(--wash); flex: none }
+    .locate:hover { border-color: var(--tint) }
   }
   .readings {
-    display: grid; grid-template-columns: 1fr 1.15fr; padding: 13px 0 10px;
-    border: 1px solid var(--line); border-radius: 10px;
-    background: radial-gradient(ellipse at 0 0, #199cb529, transparent 85%), #1c4e7926;
-    > div { font: 12px/1.2 Arial, sans-serif; color: #9fc1d8; padding-left: 12px }
-    > div + div { border-left: 1px solid var(--line) }
+    display: grid; grid-template-columns: 1fr 1.15fr; padding: 15px 0 13px;
+    border: 1px solid var(--rim); border-radius: 12px;
+    background: radial-gradient(ellipse at 0 0, var(--wash), transparent 85%), var(--wash);
+    > div { font: 15px/1.3 Arial, sans-serif; color: var(--muted); padding-left: 15px }
+    > div + div { border-left: 1px solid var(--rim) }
     > div:first-child b { color: var(--led) }
-    span { display: flex; align-items: center; gap: 4px; margin-bottom: 7px; font-family: 'Microsoft YaHei', sans-serif }
-    b { color: white; font: 600 26px/32px Arial, sans-serif; letter-spacing: -.6px; margin-right: 2px }
-    b.missing { font: 500 15px/32px 'Microsoft YaHei', sans-serif }
+    span { display: flex; align-items: center; gap: 5px; margin-bottom: 7px; font-family: 'Microsoft YaHei', sans-serif }
+    b { color: var(--ink); font: 600 34px/1.15 Arial, sans-serif; letter-spacing: -.5px; margin-right: 3px }
+    b.missing { font: 500 18px/39px 'Microsoft YaHei', sans-serif }
   }
-  .note { font-size: 12px; color: var(--led); margin: 7px 0 15px }
+  .note { font-size: 15px; color: var(--led); margin: 9px 0 16px }
   .trend-heading {
-    border-top: 1px solid var(--line); padding-top: 11px;
-    strong { font-size: 14px }
+    border-top: 1px solid var(--rim); padding-top: 8px;
+    strong { font-size: 18px }
     small { font-weight: 400 }
-    button { padding: 5px 0 }
+    button { min-height: 40px; padding: 5px 0 }
   }
-  .plot { height: 106px; margin-top: 3px }
-  .caption { display: flex; align-items: center; gap: 6px; margin: 7px 0 15px; color: #9fbfd7; font-size: 12px }
+  .plot { height: 145px; margin-top: 3px }
+  .caption { display: flex; align-items: center; gap: 6px; margin: 7px 0 16px; color: var(--muted); font-size: 14px }
   .detail-tabs {
-    display: grid; grid-template-columns: repeat(4, 1fr); border-block: 1px solid var(--line);
-    button { flex-direction: column; gap: 5px; padding: 10px 0 8px; color: #9ebdd6; border-bottom: 2px solid transparent }
-    button svg { width: 18px; height: 18px }
-    button[aria-pressed="true"] { background: linear-gradient(transparent, #28c5eb1c); border-bottom-color: #5ee7ff; color: #7ae7ff }
-    button:hover { color: #fff }
+    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-block: 1px solid var(--rim);
+    button { flex-direction: column; gap: 6px; padding: 12px 0 10px; color: var(--muted); border-bottom: 2px solid transparent }
+    button svg { width: 21px; height: 21px }
+    button[aria-pressed="true"] { background: linear-gradient(transparent, var(--wash)); border-bottom-color: var(--tint); color: var(--tint) }
+    button:hover { color: var(--ink) }
   }
   .location {
-    padding-top: 14px; display: flex; align-items: center; gap: 13px;
+    padding-top: 16px; display: flex; align-items: center; gap: 16px;
     svg { width: 39%; flex: none }
-    small, code { display: block; margin-top: 3px }
+    small, code { display: block; margin-top: 4px }
   }
   .circuit {
-    padding-top: 13px;
-    strong { display: block; font-family: Consolas, monospace; color: var(--link) }
-    ul { margin-top: 9px; padding-left: 8px; border-left: 1px solid #59b6d4 }
-    li { padding: 4px 0 }
+    padding-top: 15px;
+    strong { display: block; font-family: Consolas, monospace; color: var(--tint) }
+    ul { margin-top: 9px; padding-left: 10px; border-left: 2px solid var(--tint) }
+    li { padding: 5px 0 }
   }
   .service {
-    li { display: grid; grid-template-columns: 44px 1fr auto; align-items: center; gap: 8px; padding: 11px 0; font-size: 12px }
-    li + li { border-top: 1px solid var(--line) }
-    span:last-child { color: #6de6c1 }
-    span.pending { color: #ffbb6b }
+    li { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; padding: 12px 0; font-size: 15px }
+    li + li { border-top: 1px solid var(--rim) }
+    span:last-child { color: var(--success) }
+    span.pending { color: var(--warning) }
   }
   .related {
-    button { display: flex; width: 100%; text-align: left; justify-content: flex-start; padding: 10px 1px; color: #e1f1ff; font-size: 13px }
-    button + button { border-top: 1px solid var(--line) }
-    button:hover { color: var(--link); background: #72d6eb0c }
-    code { display: block; font-size: 11px }
+    button { display: flex; width: 100%; text-align: left; justify-content: flex-start; padding: 12px 1px; color: var(--ink); font-size: 16px }
+    button + button { border-top: 1px solid var(--rim) }
+    button:hover { color: var(--tint); background: var(--wash) }
+    code { display: block; margin-top: 3px }
     small { margin-left: auto; flex: none }
   }
+  @container device (max-width: 345px) {
+    .identity code, .location code, .related code { font-size: 13px }
+    .identity .signal, .address span, .address .locate, .note, .caption, .trend-heading button,
+    .service li, .detail-tabs button, .circuit, .location, .related button { font-size: 14px }
+    .address .locate { padding: 6px 8px; min-height: 38px }
+    .readings > div { font-size: 13px; padding-left: 10px }
+    .readings b { font-size: 28px }
+    .readings b.missing { font-size: 16px; line-height: 32px }
+    .trend-heading strong { font-size: 16px }
+    .plot { height: 122px }
+    .detail-tabs button { padding: 10px 0 8px; gap: 5px }
+    .location { gap: 10px }
+  }
+  @container device (max-width: 288px) {
+    .detail-tabs button, .address span, .address .locate { font-size: 13px }
+    .location code { font-size: 12px }
+  }
   .history-dialog {
-    background: radial-gradient(ellipse at 15% -15%, #133c5d, transparent 65%), #091b31;
-    color: #e7f7ff; padding: 22px 25px; border-radius: 18px; border: 1px solid #75d6fa5e;
-    width: min(640px, calc(100vw - 24px)); max-height: 92dvh; overflow: auto; margin: auto;
-    box-shadow: 0 16px 72px #041127ab; scrollbar-width: thin; scrollbar-color: #396780 transparent;
-    &::backdrop { background: #020b1ad1; backdrop-filter: blur(4px) }
-    .dialog-title { margin-bottom: 4px }
-    .dialog-title button { width: 32px; height: 32px; border-radius: 8px; background: #92ccff12; color: #daedfa }
-    .dialog-title button:hover { background: #92ccff30 }
-    h2 { font-size: 19px }
+    position: fixed; inset: 0; background: linear-gradient(130deg, var(--wash), transparent 55%), var(--dialog);
+    color: var(--ink); padding: 24px 28px; border-radius: 18px; border: 1px solid var(--rim);
+    width: min(720px, calc(100vw - 24px)); max-height: 92dvh; overflow: auto; margin: auto;
+    box-shadow: 0 16px 72px #04112780; scrollbar-width: thin; scrollbar-color: var(--rim) transparent;
+    &::backdrop { background: #020b1aa6; backdrop-filter: blur(4px) }
+    .dialog-title { margin-bottom: 5px }
+    .dialog-title button { width: 38px; height: 38px; border-radius: 9px; background: var(--wash); color: var(--ink) }
+    .dialog-title button:hover { color: var(--tint) }
+    h2 { font-size: 22px }
     .filter {
       margin: 20px 0 15px; flex-wrap: wrap;
-      div { display: flex; border-radius: 8px; padding: 3px; background: #030c2159 }
-      button { padding: 5px 12px; color: #bbd2e5; border-radius: 6px }
-      button:hover { color: white }
-      button[aria-pressed="true"] { background: #156c9a; color: white }
+      div { display: flex; border-radius: 10px; padding: 3px; background: var(--wash) }
+      button { min-height: 38px; padding: 6px 13px; color: var(--muted); border-radius: 7px }
+      button:hover { color: var(--ink) }
+      button[aria-pressed="true"] { background: var(--accent); color: white }
     }
     .summary {
-      display: grid; grid-template-columns: repeat(3, 1fr); background: #61c8ef0d; color: #adc2d7;
-      border-block: 1px solid var(--line); text-align: center; padding: 12px 0;
-      > div + div { border-left: 1px solid var(--line) }
-      b { font: 600 20px/1.4 Arial, sans-serif; color: #f1faff; margin-left: 4px }
+      display: grid; grid-template-columns: repeat(3, 1fr); background: var(--wash); color: var(--muted);
+      border-block: 1px solid var(--rim); text-align: center; padding: 12px 0;
+      > div + div { border-left: 1px solid var(--rim) }
+      b { font: 600 25px/1.4 Arial, sans-serif; color: var(--ink); margin-left: 5px }
     }
-    .history-plot { height: clamp(110px, 23dvh, 200px); margin: 12px 0 0 }
-    .table-scroll { max-height: 24dvh; overflow: auto; scrollbar-width: thin; scrollbar-color: #396780 transparent }
-    table { width: 100%; border-spacing: 0; text-align: right; white-space: nowrap }
-    th, td { padding: 8px 9px; font-weight: 400; border-bottom: 1px solid var(--line) }
-    th { color: #bad8ef; position: sticky; top: 0; background: #143553 }
+    .history-plot { height: clamp(140px, 24dvh, 240px); margin: 14px 0 0 }
+    .table-scroll { max-height: 25dvh; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--rim) transparent }
+    table { width: 100%; border-spacing: 0; text-align: right; white-space: nowrap; font-size: 15px }
+    th, td { padding: 9px 11px; font-weight: 400; border-bottom: 1px solid var(--rim) }
+    th { color: var(--muted); position: sticky; top: 0; background: var(--table-heading) }
     td:first-child, th:first-child { text-align: left }
-    tbody tr:hover { background: #1a52724f }
-    td:last-child { color: #69eac1 }
-    td.pending { color: #ffbb6b }
+    tbody tr:hover { background: var(--wash) }
+    td:last-child { color: var(--success) }
+    td.pending { color: var(--warning) }
   }
   @media (max-width: 490px) {
     .history-dialog {
       padding: 13px;
-      h2 { font-size: 16px }
-      .summary { font-size: 12px; padding: 8px 0 }
-      .summary b { display: block; margin-left: 0; font-size: 18px }
-      table { font-size: 11px }
+      h2 { font-size: 17px }
+      .filter button { font-size: 14px; padding: 5px 9px }
+      .summary { font-size: 13px; padding: 8px 0 }
+      .summary b { display: block; margin-left: 0; font-size: 20px }
+      table { font-size: 13px }
       th, td { padding: 7px 3px }
     }
   }

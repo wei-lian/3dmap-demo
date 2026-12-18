@@ -46,7 +46,7 @@ defineExpose({folded})
         <button title="缩小" @click="$emit('zoom',.8)"><Minus/></button>
         <button title="全景复位" @click="$emit('reset')"><Scan/></button>
       </div>
-      <small class="map-source">{{campus.name}} · {{campus.reference}} · {{paper?'插画示意 · 距离为估算值，请勿用于实地导航':'模拟数据 · 建筑尺寸、结构及设备位置均为示意'}}</small>
+      <small class="map-source">{{campus.name}} · {{campus.reference}} · {{paper?'校园与周边为插画示意，勿用于实地导航':'模拟数据 · 建筑、设备位置及周边街区为示意'}}</small>
     </section>
   </main>
 </template>

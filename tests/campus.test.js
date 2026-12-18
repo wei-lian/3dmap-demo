@@ -1,8 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {getCampus,campusNames,itineraries,summarize,validateCampus,reading} from '../src/views/campus/campus-data.js'
+import { Group } from 'three'
+import {getCampus,campusNames,itineraries,summarize,validateCampus,reading,roadWidth} from '../src/views/campus/campus-data.js'
 import {plan,locate,project,continueRoute,nextDestination} from '../src/views/campus/paths.js'
-import {planTraffic} from '../src/views/campus/scene.js'
+import {planTraffic,traffic} from '../src/views/campus/scene.js'
 
 test('园区场景没有汽车，只在分散的主路安排少量人物与管线状态点',()=>{
   for(const key of Object.keys(campusNames)){
@@ -16,6 +17,35 @@ test('园区场景没有汽车，只在分散的主路安排少量人物与管�
       assert.ok(Math.hypot((a[0]+b[0]-c[0]-d[0])/2,(a[1]+b[1]-c[1]-d[1])/2)>225)
     }
   }
+})
+test('三名行人以不同步速沿路行走，双向转弯连续且始终在路面内',()=>{
+  const roads=new Group(),pipes=new Group()
+  const streets=[0,300,600].map(z=>[[0,z],[120,z+90]])
+  const move=traffic(roads,pipes,streets)
+  const people=roads.children.filter(root=>root.name==='校园行人')
+  assert.equal(people.length,3)
+  move(0)
+  const previous=people.map(root=>({point:root.position.clone(),heading:root.rotation.y}))
+  const speeds=new Set()
+  for(let step=1;step<=600;step++){
+    move(step*.1)
+    people.forEach(({position,rotation},i)=>{
+      const {point,heading}=previous[i]
+      const dz=position.z-streets[i][0][1]
+      const along=position.x*.8+dz*.6,lane=dz*.8-position.x*.6
+      assert.ok(along>0&&along<150&&Math.abs(lane)<roadWidth/2)
+      assert.ok(Math.abs(rotation.y-heading)<.16)
+      const speed=position.distanceTo(point)*10
+      assert.ok(speed>6&&speed<7.5)
+      if(step===1)speeds.add(speed.toFixed(1))
+      // 实际位移和人物前向一致，避免返程出现倒走。
+      const forward=(position.x-point.x)*Math.cos(rotation.y)-(position.z-point.z)*Math.sin(rotation.y)
+      assert.ok(forward>speed*.099)
+      point.copy(position)
+      previous[i].heading=rotation.y
+    })
+  }
+  assert.equal(speeds.size,3)
 })
 test('异常由固定设备配置产生，并按范围显示预警与离线数量',()=>{
   for(const key of Object.keys(campusNames)){
