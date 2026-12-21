@@ -3,53 +3,86 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { model,landscape,rise,level,statuses,createPedestrian } from './models.js'
 import { roadWidth } from './campus-data.js'
 import { district } from './district.js'
+import { sidewalkWalkways } from './site-plan.js'
+
+const sidewalkTurnRadius=.8
 
 // 选取彼此分散的主路段，避免将行人与管线动画铺满每一条道路。
-export function planTraffic(streets,{pedestrians=3,pipePulses=3}={}) {
+export function planTraffic(streets,{pedestrians=3,pipePulses=3,walkways=sidewalkWalkways(streets)}={}) {
   const long=streets
     .map((edge,index)=>({edge,index,length:Math.hypot(edge[1][0]-edge[0][0],edge[1][1]-edge[0][1])}))
     .filter(path=>path.length>=125)
+    .map(path=>({...path,walkway:walkways.filter(w=>w.index===path.index)
+      .sort((a,b)=>(b.end-b.start)-(a.end-a.start))[0]}))
     .sort((a,b)=>b.length-a.length)
   const selected=[]
-  for(const path of long){
+  const choose=path=>{
+    if(selected.some(p=>p.index===path.index))return
     const [[x,z],[u,v]]=path.edge
     const mx=(x+u)/2,mz=(z+v)/2
     if(selected.every(other=>{
       const [[a,b],[c,d]]=other.edge
       return Math.hypot((a+c)/2-mx,(b+d)/2-mz)>225
     }))selected.push(path)
-    if(selected.length===Math.max(pedestrians,pipePulses))break
   }
-  return selected.map((path,index)=>({...path,pedestrian:index<pedestrians,pulse:index<pipePulses}))
+  for(const path of long.filter(p=>p.walkway)){
+    if(selected.length>=pedestrians)break
+    choose(path)
+  }
+  const walking=new Set(selected.map(p=>p.index))
+  for(const path of long){
+    if(selected.length>=Math.max(pedestrians,pipePulses))break
+    choose(path)
+  }
+  return selected.map((path,index)=>({...path,pedestrian:walking.has(path.index),pulse:index<pipePulses}))
+}
+
+// 在同一侧人行道内绕两个半圆转身，弧长决定位置和朝向。
+export function walkOnSidewalk(way,travel) {
+  const radius=sidewalkTurnRadius, lo=way.start+radius, hi=way.end-radius
+  const straight=hi-lo, half=straight+Math.PI*radius, cycle=2*half
+  const lap=Math.floor(travel/cycle), d=travel-lap*cycle
+  let s,t,turn
+  if(d<straight){
+    s=lo+d;t=way.offset-radius;turn=0
+  }else if(d<half){
+    turn=(d-straight)/radius
+    s=hi+radius*Math.sin(turn);t=way.offset-radius*Math.cos(turn)
+  }else if(d<half+straight){
+    s=hi-(d-half);t=way.offset+radius;turn=Math.PI
+  }else{
+    const arc=(d-half-straight)/radius
+    s=lo-radius*Math.sin(arc);t=way.offset+radius*Math.cos(arc);turn=Math.PI+arc
+  }
+  const [x,z]=way.point(s,t)
+  return {x,y:way.y,z,heading:way.angle-turn-lap*2*Math.PI}
 }
 
 // 只保留少量漫步人物和设备管线脉冲，不生成重复巡回车辆。
-export function traffic(roads,pipes,streets) {
+export function traffic(roads,pipes,streets,kit,walkways=sidewalkWalkways(streets)) {
   const actors=[]
-  for(const [i,path] of planTraffic(streets).entries()){
-    const {edge,index,length,pedestrian,pulse}=path
+  for(const [i,path] of planTraffic(streets,{walkways}).entries()){
+    const {edge,index,length,pedestrian,pulse,walkway}=path
     const [[x,z],[u,v]]=edge
     const angle=-Math.atan2(v-z,u-x)
     if(pedestrian){
-      const {root,walk}=createPedestrian(i)
+      const {root,walk}=createPedestrian(i,kit)
       root.name='校园行人'
-      const speed=[6.45,7.15,6.8][i]
-      const radius=roadWidth*.28, inset=radius+4
-      const straight=length-2*inset, half=straight+Math.PI*radius
-      const start=half*(.21+i*.68)
+      const speed=[4.5,4.85,4.65][i]
+      const cycle=2*(walkway.end-walkway.start-2*sidewalkTurnRadius)+2*Math.PI*sidewalkTurnRadius
+      // 第三位从转身前开始，便于连续帧检查转向和支撑脚。
+      const start=i===2 ? walkway.end-walkway.start-2*sidewalkTurnRadius-.2 : cycle*(.13+i*.23)
       const dx=(u-x)/length,dz=(v-z)/length
+      const gait={travel:0,sample:d=>walkOnSidewalk(walkway,d)}
       root.userData.roadDirection=new T.Vector3(dx,0,dz)
+      root.userData.sidewalkOutward=[-dz*walkway.side,0,dx*walkway.side]
       roads.add(root)
       actors.push(time=>{
-        // 两条步行线在路口前用半圆连接。按弧长前进，转弯时朝向与脚步始终跟随切线。
-        const travel=start+time*speed, leg=Math.floor(travel/half), distance=travel%half
-        const turn=Math.max(0,distance-straight)/radius
-        const sign=leg%2?-1:1
-        const along=length/2+sign*(Math.min(distance,straight)-straight/2+radius*Math.sin(turn))
-        const lane=sign*radius*Math.cos(turn)
-        root.position.set(x+dx*along-dz*lane,1.8,z+dz*along+dx*lane)
-        root.rotation.y=angle+leg*Math.PI+turn
-        walk(time,speed)
+        gait.travel=start+time*speed
+        const p=gait.sample(gait.travel)
+        root.position.set(p.x,p.y,p.z)
+        root.rotation.y=p.heading
+        walk(time,speed,gait)
       })
     }
     if(pulse){
@@ -89,7 +122,7 @@ function atmosphere(scene) {
   scene.fog=new T.FogExp2(0x091733,.00029)
   return (day,weather,dt)=>{
     shower.visible=weather==='雨天'
-    sky.intensity=day?1.9:1.08; sun.intensity=day?2.1:.49
+    sky.intensity=day?1.9:1.22; sun.intensity=day?2.1:.76
     sky.color.set(day?0xe6f6ff:0x85baff)
     scene.fog.color.set(day?0xcee8ee:0x0a1c39)
     scene.background=scene.fog.color
@@ -184,7 +217,40 @@ function effects(scene){
   }
 }
 
-export function createScene(host,state,select,cancelFlight,campus,inspect,selectFloor,{selectRoad,hover}={}) {
+// 一张渐变贴图同时表现暖色灯头与路面的光斑，避免每盏灯都参与实时光照。
+function streetLights(parent,lamps){
+  if(!lamps?.length)return null
+  const root=new T.Group(),size=64,rgba=new Uint8Array(size*size*4)
+  for(let i=0;i<size*size;i++){
+    const r=Math.hypot(i%size-31.5,Math.floor(i/size)-31.5)/32
+    const falloff=Math.max(0,1-r)
+    rgba.set([255,186,98,Math.round(255*falloff**2)],4*i)
+  }
+  const map=new T.DataTexture(rgba,size,size)
+  map.magFilter=map.minFilter=T.LinearFilter
+  map.needsUpdate=true
+  const glow={map,transparent:true,blending:T.AdditiveBlending,depthWrite:false}
+  const floor=new T.InstancedMesh(new T.PlaneGeometry(1,1).rotateX(-Math.PI/2),
+    new T.MeshBasicMaterial({...glow,opacity:.34}),lamps.length)
+  const matrix=new T.Matrix4(),bulbs=[]
+  lamps.forEach(([x,z],i)=>{
+    floor.setMatrixAt(i,matrix.makeScale(29,1,29).setPosition(x,2.05,z))
+    bulbs.push(x,19.09,z)
+  })
+  const geometry=new T.BufferGeometry()
+  geometry.setAttribute('position',new T.Float32BufferAttribute(bulbs,3))
+  const halo=new T.PointsMaterial({...glow,size:27,opacity:.85})
+  root.add(floor,new T.Points(geometry,halo))
+  parent.add(root)
+  return (day,dist)=>{
+    root.visible=!day
+    const far=T.MathUtils.smoothstep(dist,45,480)
+    halo.size=6+21*far
+    halo.opacity=.42+.43*far
+  }
+}
+
+export function createScene(host,state,select,cancelFlight,campus,inspect,selectFloor,{selectRoad,hover,kit}={}) {
   const renderer=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance'})
   // 日景只在地物图层变化时更新一次阴影。行人使用自己的动态接触阴影。
   renderer.shadowMap.enabled=true
@@ -196,23 +262,29 @@ export function createScene(host,state,select,cancelFlight,campus,inspect,select
   const scene=new T.Scene(),camera=new T.PerspectiveCamera(39,1,2,10100)
   const controls=new OrbitControls(camera,canvas)
   controls.minPolarAngle=.15;controls.maxPolarAngle=1.38
-  controls.minDistance=46;controls.maxDistance=5100;controls.autoRotateSpeed=.85
+  controls.minDistance=24;controls.maxDistance=5100;controls.autoRotateSpeed=.85
   const {buildings,streets}=campus
   const terrain=new T.Group()
   scene.add(terrain)
-  const {roads,pipes,context}=landscape(terrain,campus),updateWeather=atmosphere(scene)
+  const {roads,pipes,context,lamps,walkways}=landscape(terrain,campus,kit),updateWeather=atmosphere(scene)
+  const illumination=streetLights(roads,lamps)
   terrain.traverse(obj=>{
     if(!obj.isMesh || !obj.material.isMeshLambertMaterial)return
-    obj.castShadow=obj.isInstancedMesh||obj.name==='山坡'
+    obj.castShadow=(obj.isInstancedMesh&&!obj.material.polygonOffset)||obj.name==='山坡'
     obj.receiveShadow=!obj.material.alphaTest
   })
-  const city=district(campus)
+  const city=district(campus,kit)
   terrain.add(city.root)
-  const move=traffic(roads,pipes,streets)
-  const blocks=buildings.map(b=>model(b,scene))
+  const move=traffic(roads,pipes,streets,kit,walkways)
+  const pipeBody=pipes.children.find(p=>p.isInstancedMesh)
+  const pipeShape=pipeBody?.geometry.attributes.position
+  if(pipeBody)pipeBody.material.transparent=true
+  const pipeZ=pipeShape && Array.from({length:pipeShape.count},(_,i)=>pipeShape.getZ(i))
+  let previousWidth
+  const blocks=buildings.map(b=>model(b,scene,kit))
   for(const {shell} of blocks)shell.traverse(o=>{if(o.isInstancedMesh)o.castShadow=true})
   const fx=effects(scene)
-  const center=new T.Vector3(570,13,462)
+  const center=new T.Vector3(570,24,455)
   const walkers=roads.children.filter(o=>o.name==='校园行人')
   const walker=walkers.at(-1)
   const walkTarget=new T.Vector3(),walkOffset=new T.Vector3()
@@ -277,16 +349,25 @@ export function createScene(host,state,select,cancelFlight,campus,inspect,select
     return radius
   }
   let homeRadius
-  function home(instant=false){homeRadius=frameObject(center,[.34,.91,1],[930,175,800],instant)}
+  function home(instant=false){homeRadius=frameObject(center,[.47,.95,1],[803,152,676],instant)}
   // 预设视角不改变当前选择，建筑剖面使用近距离视角。
   function viewpoint(name){
     if(name==='district')return frameObject(center,[.21,1.13,1],[1700,145,1450])
+    if(name==='clock'){
+      const b=buildings.find(item=>item.id==='library')
+      return frameObject(new T.Vector3(b.x,63,b.center),[.53,.53,1],[b.w+82,154,b.d+68])
+    }
+    if(name==='neighborhood'&&campus.key==='nanshan'){
+      return fly(new T.Vector3(626,13,895),new T.Vector3(675,97,779))
+    }
     if(name==='walker'&&walker){
       // 镜头沿道路轴线移动，不随转身摆动。位置和人物姿势取自同一帧。
       const axis=walker.userData.roadDirection
       const sign=Math.abs(axis.z)>Math.abs(axis.x)?Math.sign(axis.z):Math.sign(axis.x)
-      walkOffset.copy(axis).multiplyScalar(sign*44)
-      walkOffset.y=19
+      walkOffset.copy(axis).multiplyScalar(sign*28)
+      walkOffset.x+=axis.z*6
+      walkOffset.z-=axis.x*6
+      walkOffset.y=8
       walkTarget.copy(walker.position)
       walkTarget.y+=4
       fly(walkTarget.clone(),walkTarget.clone().add(walkOffset))
@@ -338,9 +419,9 @@ export function createScene(host,state,select,cancelFlight,campus,inspect,select
     camera.position.sub(controls.target).divideScalar(factor).add(controls.target)
   }
   // 透明层、定位圈和悬浮标签不参与实体拾取。
-  const ray=new T.Raycaster(),ground=new T.Plane(new T.Vector3(0,1,0),-1.7)
+  const ray=new T.Raycaster(),ground=new T.Plane(new T.Vector3(0,1,0),-roadSurface)
   const point=new T.Vector3(),nearest=new T.Vector3(),pickMap=new WeakMap()
-  const segments=streets.map(pair=>new T.Line3(...pair.map(([x,z])=>new T.Vector3(x,1.7,z))))
+  const segments=streets.map(pair=>new T.Line3(...pair.map(([x,z])=>new T.Vector3(x,roadSurface,z))))
   for(const {b,shell,decks,machines} of blocks){
     shell.traverse(o=>{if(o.isMesh)pickMap.set(o,{b})})
     decks.forEach((deck,i)=>deck.traverse(o=>{
@@ -438,13 +519,11 @@ export function createScene(host,state,select,cancelFlight,campus,inspect,select
       const candidate=[anchor-12,anchor-12-step].find(fits)
       const small=candidate===undefined
       label.classList.toggle('compact-pin',small)
-      py=small?anchor-3:candidate??anchor-12
+      if(small)half=8
+      py=small?[anchor-3,anchor-3-step,anchor-3-2*step].find(fits):candidate
+      if(py===undefined){label.hidden=true;return}
       label.style.setProperty('--leader',(anchor-py)+'px')
       label.style.transform='translate('+px+'px,'+py+'px) translate(-50%,-100%)'
-      if(small){
-        label.style.visibility='visible'
-        return
-      }
     }else{
       py-=14
       const overlaps=y=>occupied.some(p=>Math.abs(p.x-px)<p.half+half+3&&Math.abs(p.y-y)<step)
@@ -515,11 +594,24 @@ export function createScene(host,state,select,cancelFlight,campus,inspect,select
     terrain.visible=!inside
     city.root.visible=state.layers.district
     if(!inside&&city.root.visible)city.daylight(state.day)
+    if(!inside)kit?.daylight(state.day)
+    illumination?.(state.day,controls.getDistance())
     context.visible=state.layers.buildings
     roads.visible=state.layers.roads;pipes.visible=state.layers.pipes
+    // 近距离仍可跟踪管线，收窄标识以露出路面和行人脚步。
+    const pipeWidth=T.MathUtils.smoothstep(controls.getDistance(),36,340)*.72+.28
+    if(pipeWidth!==previousWidth && pipeShape){
+      for(let i=0;i<pipeShape.count;i++)pipeShape.setZ(i,pipeZ[i]*pipeWidth)
+      pipeShape.needsUpdate=true
+      pipeBody.material.opacity=.1+.9*pipeWidth
+      for(const p of pipes.children)if(!p.isInstancedMesh)p.scale.z=pipeWidth
+      previousWidth=pipeWidth
+    }
     if(!inside){
       const layers=Number(context.visible)+2*Number(roads.visible)
       renderer.shadowMap.needsUpdate=layers!==shadowLayers
+      // 静态阴影更新时包含屏幕外的投影物，之后的常规帧只绘制当前视野内的实例。
+      kit?.update(camera,height,renderer.shadowMap.needsUpdate)
       shadowLayers=layers
     }
     updateWeather(state.day,inside?'晴天':state.weather,state.motion?dt:0)
@@ -553,6 +645,7 @@ export function createScene(host,state,select,cancelFlight,campus,inspect,select
         const hot=state.hotspot===b.id
         const over=state.highlight===b.id||hovered?.b?.id===b.id
         m.accent.color.set(over?'#f1ffff':color)
+        if(m.wall)m.wall.emissive.set(over?'#235273':hot?'#123e58':'#000000')
         for(const c of m.shell.children){
           if(!c.isInstancedMesh||c.material.isMeshBasicMaterial)continue
           c.material.color.set(color).lerp(white,over?.86:.32)
@@ -609,9 +702,14 @@ export function createScene(host,state,select,cancelFlight,campus,inspect,select
     scene.traverse(obj=>{
       if(obj.material?.map)textures.add(obj.material.map)
       obj.shadow?.dispose()
-      obj.geometry?.dispose();obj.material?.dispose();if(obj.isInstancedMesh)obj.dispose()
+      if(!obj.userData.kit){
+        obj.geometry?.dispose()
+        obj.material?.dispose()
+      }
+      if(obj.isInstancedMesh)obj.dispose()
     })
     for(const texture of textures)texture.dispose()
+    kit?.dispose()
     renderer.dispose();canvas.remove()
   }
   return {home,focus,zoom,resize,destroy,viewpoint,pan,floor,device,road,hotspot,focusPoint}

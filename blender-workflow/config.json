@@ -1,0 +1,22 @@
+{
+  "blender": "C:/Program Files/Blender Foundation/Blender 5.3/blender.exe",
+  "threads": 2,
+  "max_heavy_tasks": 1,
+  "disk_reserve_gib": 20,
+  "normal_min_free_ram_gib": 4,
+  "smoke_min_free_ram_gib": 0.75,
+  "emergency_free_ram_gib": 0.5,
+  "process_limit_gib": 4,
+  "smoke_process_limit_gib": 1.25,
+  "timeout_seconds": 180,
+  "warning_limits": {
+    "objects": 2000,
+    "unique_triangles": 1000000,
+    "placed_triangles": 3000000,
+    "texture_bytes": 536870912,
+    "blend_bytes": 536870912,
+    "load_seconds": 20,
+    "render_seconds": 60
+  },
+  "growth_warning_ratio": 1.3
+}

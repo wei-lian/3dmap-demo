@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+caches/
+renders/
+reports/
+*.blend1
+*.blend2

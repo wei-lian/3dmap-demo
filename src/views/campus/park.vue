@@ -14,6 +14,7 @@ import { getCampus, summarize, hourly } from './campus-data.js'
 import { createExplorer, useCampusClock } from './spatial.js'
 import { statuses } from './models.js'
 import { createScene } from './scene.js'
+import { loadCampusKit } from './blender-kit.js'
 
 const route = useRoute(), router = useRouter()
 const campus = getCampus(route.query.campus)
@@ -31,6 +32,8 @@ const categories = {
 const metrics = { status: '设备', people: '人流', kwh: '能耗' }
 const tick = useCampusClock()
 let scene, cycle, foldedBeforeDetail
+const lifetime = new AbortController()
+const loading = ref(true)
 
 // 物体、侧栏、镜头都取自同一个选中对象，避免关闭面板后仍停留在楼层剖面。
 const explorer = createExplorer(campus, { focus })
@@ -124,7 +127,8 @@ function jumpGuide() {
 function view(event) {
   const name = event.target.value
   stop()
-  if (name === 'district') layers.district = true
+  if (name === 'district' || name === 'neighborhood') layers.district = true
+  if (name === 'clock') layers.buildings = true
   scene?.viewpoint(name)
   if (name === 'walker') camera.value = angle.value = name
   else event.target.value = ''
@@ -178,17 +182,30 @@ watch(layers, () => {
   else if (!layers.devices && device.value) returnToParent()
   popup.value = open
 })
-onMounted(() => {
+onMounted(async () => {
+  let kit
   try {
-    scene = createScene(host.value, state, choose, stop, campus, inspect, pickFloor, { selectRoad: chooseRoad, hover: hoverBuilding })
+    kit = await loadCampusKit(lifetime.signal)
   } catch (e) {
+    if (lifetime.signal.aborted) return
+    console.warn('已启用基础地图', e)
+  }
+  if (lifetime.signal.aborted) return
+  try {
+    scene = createScene(host.value, state, choose, stop, campus, inspect, pickFloor, { selectRoad: chooseRoad, hover: hoverBuilding, kit })
+  } catch (e) {
+    kit?.dispose()
     error.value = '3D 场景无法启动，请开启浏览器 WebGL 2 和硬件加速。'
     console.error(e)
+  } finally {
+    loading.value = false
   }
-  if (typeof route.query.object === 'string') selectSpatial(route.query.object)
+  if (object.value) focus(object.value)
+  else if (typeof route.query.object === 'string') selectSpatial(route.query.object)
   window.addEventListener('keydown', hotkey)
 })
 onBeforeUnmount(() => {
+  lifetime.abort()
   stop()
   scene?.destroy()
   window.removeEventListener('keydown', hotkey)
@@ -197,6 +214,7 @@ onBeforeUnmount(() => {
 <template>
   <MapShell :campus="campus" ref="shell" :object-id="guideId" :detail="showDetail" @reset="reset" @zoom="scene?.zoom($event)">
     <div class="park-world" ref="host" @pointerdown="popup=''">
+      <p v-if="loading" role="status">正在加载校园地图…</p>
       <template v-if="!error">
         <template v-if="!object">
           <template v-if="layers.buildings">
@@ -309,6 +327,8 @@ onBeforeUnmount(() => {
       <select v-model="angle" :class="{tracking:camera==='walker'}" aria-label="切换视角" @change="view">
         <option disabled value="">视角</option>
         <option v-if="!object" value="district">周边鸟瞰</option>
+        <option v-if="!object" value="clock">钟楼近景</option>
+        <option v-if="!object && campus.key==='nanshan'" value="neighborhood">沿街住宅</option>
         <option v-if="!object && layers.roads" value="walker">行人近景</option>
         <option value="top">垂直俯瞰</option><option value="east">东侧</option><option value="south">南侧</option><option value="west">西侧</option>
       </select>
@@ -463,6 +483,7 @@ onBeforeUnmount(() => {
     .park-camera button:nth-child(4) svg,.park-camera button:nth-child(5) svg{display:none}
     .park-camera button:last-child{padding:7px 4px}
     .park-camera select{font-size:12px;padding:5px;width:62px}
+    .park-camera select.tracking{width:86px}
     .environment {top:10px;right:9px;font-size:12px}
     &.has-detail .environment,&.has-detail .layer-menu {right:9px}
     .environment button,.park-camera button {padding:7px 9px}

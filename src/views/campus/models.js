@@ -4,6 +4,7 @@ import { furnishFloor, buildEquipment } from './interior.js'
 import { plantCampus } from './scenery.js'
 import { groundCover } from './landscape-textures.js'
 import { riverBanks } from './district-layout.js'
+import { extraBuildings, outdoorFacilities, roadSurface, streetscape } from './site-plan.js'
 export { createPedestrian } from './scenery.js'
 
 // 同一批静态构件按几何体和材质合并成实例，避免为每扇窗和每棵树单独绘制。
@@ -21,7 +22,8 @@ function batch(parent,indoor=false) {
   const round=(...args)=>shape('round',...args)
   function finish(){
     for(const [key,items] of sets){
-      const geometry=key.startsWith('box')?new T.BoxGeometry():key.startsWith('crown')?new T.DodecahedronGeometry(.5):
+      const geometry=key.startsWith('paint')?new T.PlaneGeometry().rotateX(-Math.PI/2):
+        key.startsWith('box')?new T.BoxGeometry():key.startsWith('crown')?new T.DodecahedronGeometry(.5):
         new T.CylinderGeometry(key.startsWith('cone')?0:.5,.5,1,indoor?24:12)
       const luminous=key.endsWith('1')
       // 剖切后的室内使用固定工作照明，按朝向为实例基元着色，夜景也能区分立面和顶面。
@@ -34,12 +36,14 @@ function batch(parent,indoor=false) {
         geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3))
       }
       const material=indoor||luminous?new T.MeshBasicMaterial({vertexColors:indoor&&!luminous}):new T.MeshLambertMaterial({flatShading:true})
+      if(key.startsWith('paint'))Object.assign(material,{polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1})
       const mesh=new T.InstancedMesh(geometry,material,items.length)
       items.forEach(([matrix,color],i)=>{mesh.setMatrixAt(i,matrix);mesh.setColorAt(i,color)})
       parent.add(mesh)
     }
   }
-  return {box,crown,cone,round,finish}
+  const paint=(x,y,z,w,d,color,angle)=>shape('paint',x,y,z,w,1,d,color,false,angle)
+  return {box,crown,cone,round,paint,finish}
 }
 function randomSeed(seed){
   return ()=>{ seed=(seed*16807)%2147483647; return seed/2147483647 }
@@ -49,13 +53,33 @@ export const rise=42
 export const statuses={'正常':'#35f3bd','在线':'#35f3bd','预警':'#ffae41','异常':'#ff5168','离线':'#96a6ba'}
 
 // 外立面与剖面分开构建，展开时移走外壳，楼板和设备一起移动。
-export function model(b,parent){
+export function model(b,parent,kit){
   const root=new T.Group(), shell=new T.Group(), interior=new T.Group(), machines=[], decks=[]
   parent.add(root);root.add(shell,interior);root.position.set(b.x,0,b.center)
+  const accent=new T.MeshBasicMaterial({color:'#59cbff'})
+  const {wall,top}=kit?kit.building(shell,b,accent):fallbackShell(b,shell,accent)
+  for(let i=0;i<b.floors;i++) {
+    const deck=new T.Group(),inside=batch(deck,true)
+    decks.push(deck);interior.add(deck)
+    furnishFloor(inside,b,i+1)
+    for(const dev of b.levels[i].devices){
+      const unit=new T.Group(),parts=batch(unit,true)
+      unit.position.set(dev.x,0,dev.z)
+      unit.userData.height=buildEquipment(parts,dev,statuses[dev.state])
+      deck.add(unit)
+      parts.finish()
+      machines.push({dev,deck,unit})
+    }
+    inside.finish()
+  }
+  return {b,root,shell,interior,accent,machines,decks,wall,top}
+}
+
+// 外部模型无法获取时保留原来的基础外壳及完整业务能力。
+function fallbackShell(b,shell,accent){
   const {w,d,floors,id}=b, h=floors*level, random=randomSeed(w)
   const {box,round,cone,finish}=batch(shell)
   const stone='#b4cbdf', trim='#e2f3ff', glass='#24476b', dark='#2f5179'
-  const accent=new T.MeshBasicMaterial({color:'#59cbff'})
   const edge=(x,y,z,a,c,e)=>{
     const beam=new T.Mesh(new T.BoxGeometry(a,c,e),accent)
     beam.position.set(x,y,z);shell.add(beam)
@@ -123,21 +147,7 @@ export function model(b,parent){
     }
   }
   finish()
-  for(let i=0;i<floors;i++) {
-    const deck=new T.Group(),inside=batch(deck,true)
-    decks.push(deck);interior.add(deck)
-    furnishFloor(inside,b,i+1)
-    for(const dev of b.levels[i].devices){
-      const unit=new T.Group(),parts=batch(unit,true)
-      unit.position.set(dev.x,0,dev.z)
-      unit.userData.height=buildEquipment(parts,dev,statuses[dev.state])
-      deck.add(unit)
-      parts.finish()
-      machines.push({dev,deck,unit})
-    }
-    inside.finish()
-  }
-  return {b,root,shell,interior,accent,machines,decks,top:h+(id==='library'?50:17)}
+  return {top:h+(id==='library'?50:17)}
 }
 
 
@@ -147,7 +157,7 @@ function surface(scene,points,y,color,map) {
   const m=new T.Mesh(new T.ShapeGeometry(shape),new T.MeshLambertMaterial({color,map,side:T.DoubleSide}))
   m.rotation.x=-Math.PI/2;m.position.y=y;scene.add(m)
 }
-export function landscape(scene,campus){
+export function landscape(scene,campus,kit){
   const roads=new T.Group(),pipes=new T.Group(),context=new T.Group()
   scene.add(roads,pipes,context)
   const ground=batch(scene),build=batch(context),street=batch(roads),pipe=batch(pipes)
@@ -156,7 +166,8 @@ export function landscape(scene,campus){
   surface(scene,campus.boundary,0,'#619777',grass)
   for(const shape of riverBanks(campus))surface(scene,shape,.52,'#24aec3',water)
   // 配楼低于主楼，按进深区分瓦顶小楼和带机房的平顶楼。
-  for(const [x,z,w,d] of campus.extras){
+  if (kit) kit.place(context,extraBuildings(campus))
+  else for(const [x,z,w,d] of campus.extras){
     const levels=d>32?3:2, h=levels*8+2
     build.box(x,h/2,z,w,h,d,levels===3?'#c1cdd2':'#decfb8')
     build.box(x,h+.5,z,w+3,1.8,d+3,'#485f71')
@@ -182,13 +193,23 @@ export function landscape(scene,campus){
     build.box(x,3,z+d/2+1,10,6,1.5,'#324e68')
     build.box(x,7,z+d/2+3,16,1,7,'#e9dfbf')
   }
-  plantCampus(scene,campus,randomSeed(14719),grass)
+  const paving=streetscape(campus)
+  plantCampus(scene,campus,randomSeed(14719),grass,kit,paving?.props)
+  if(kit){
+    kit.place(roads,paving.props)
+  }
+  for(const {x,y,z,w,h,d,color,angle} of paving.strips) {
+    if(h===0)street.paint(x,y,z,w,d,color,angle)
+    else street.box(x,y,z,w,h,d,color,false,angle)
+  }
   for(const [[x,z],[u,v]] of campus.streets){
     const len=Math.hypot(u-x,v-z),angle=-Math.atan2(v-z,u-x)
     const cos=(u-x)/len,sin=(v-z)/len
     const strip=(batch,y,w,c,lit=false)=>batch.box((x+u)/2,y,(z+v)/2,len+w*.65,.35,w,c,lit,angle)
-    strip(street,1,roadWidth+6,'#a4babe');strip(street,1.55,roadWidth,'#435065')
+    const bed=(top,w,c)=>street.box((x+u)/2,(top-.01)/2,(z+v)/2,len+w*.65,top+.01,w,c,false,angle)
+    bed(1.175,roadWidth+9,'#a4babe');bed(roadSurface,roadWidth,'#435065')
     strip(pipe,2.2,.92,'#45e7ff',true)
+    if(kit)continue
     for(let i=24;i<len-12;i+=48){
       const a=x+cos*i,b=z+sin*i
       if(i%144===24)street.box(a,1.92,b,5,.16,.55,'#ffdc8c',true,angle)
@@ -206,6 +227,16 @@ export function landscape(scene,campus){
       }
     }
   }
+  if (kit) {
+    const facilities=outdoorFacilities(campus)
+    kit.place(context,facilities.filter(p=>p.name==='gate'))
+    kit.place(scene,facilities.filter(p=>p.name!=='gate'))
+  } else legacyField(ground,build,campus)
+  ground.finish();street.finish();pipe.finish();build.finish()
+  return {roads,pipes,context,lamps:paving.lamps,walkways:paving.walkways}
+}
+
+function legacyField(ground,build,campus){
   const [gx,gz]=campus.nodes.gate
   for(const side of [-1,1])build.box(gx+side*31,14,gz,8,28,12,'#efd4b1')
   build.box(gx,30,gz,86,6,13,'#4d6e88')
@@ -231,6 +262,4 @@ export function landscape(scene,campus){
       ground.box(u,2.5,v,width/3-8,.5,1,'#ffffff')
     }
   }
-  ground.finish();street.finish();pipe.finish();build.finish()
-  return {roads,pipes,context}
 }

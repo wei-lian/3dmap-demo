@@ -1,6 +1,7 @@
 import * as T from 'three'
 
 import { blend, distance, randomStream, gateRoad, approach, housingRows, inBelt, bank, townPlan } from './district-layout.js'
+import { avenuePlanting, homeFor, plotHouse } from './site-plan.js'
 const at = ([x,z],h) => [x,h,z]
 
 // 门窗按实际墙长、层数重复，只需两张小型昼夜贴图。
@@ -169,18 +170,35 @@ function campusEdge(campus,{land,streets,tree,houseAt,lamp,random}){
   }
 }
 
-export function district(campus){
+export function district(campus, kit){
   const root=new T.Group()
   root.name='周边街区'
   const random=randomStream(741+campus.name.charCodeAt(0))
   const land=surfaces(), streets=surfaces(), walls=surfaces(), roofs=surfaces()
   const water=surfaces(), lights=surfaces()
-  const groves=[],halos=[]
+  const groves=[],halos=[],housing=[],avenueTrees=[]
   const plan=townPlan(campus)
   const green=['#497565','#527c65','#477264','#5b8167']
   const sidewalk='#7b959e', asphalt='#394f64'
+  function doorstep(item,row=false){
+    const {x,z,angle,sx,sz,name}=item
+    const dx=Math.sin(angle),dz=Math.cos(angle)
+    const point=(s,t)=>[x+dz*s+dx*t,z-dx*s+dz*t]
+    const y=row?-1.23:-1.04
+    const entrance={width:name==='shop'?54*sx:9,end:row?26.5:17*sz+7}
+    housing.push({...item,entrance})
+    // 墙脚压暗，沿街入口与外侧步道齐平。店铺铺装覆盖三间门面。
+    if(row)land.strip(point(-29*sx,0),point(32*sx,0),y,33*sz,'#526968')
+    land.strip(point(0,13*sz),point(0,entrance.end),y+.06,entrance.width,'#a0aba5')
+  }
   function tree(p,h){
-    groves.push([p,h,green[Math.floor(random()*green.length)]])
+    const color=green[Math.floor(random()*green.length)]
+    if(kit){
+      // 校门到周边住宅的人行道保留树干，让近景能看到树冠下的街面。
+      const s=h/20
+      avenueTrees.push({name:'grove',x:p[0],y:-1.96,z:p[1],angle:avenueTrees.length*2.4,
+        sx:s,sy:s,sz:s,tint:.85+(h%4)*.06})
+    } else groves.push([p,h,color])
   }
   function lamp(p,y){
     const [x,z]=p
@@ -219,7 +237,8 @@ export function district(campus){
       }
     }
   }
-  function block({corners,w,h,park,pond,walk,towers,radius,near,center,point,padX,padZ,plots,oldTown,lawn}){
+  function block(lot){
+    const {corners,w,h,park,pond,walk,towers,radius,near,center,point,padX,padZ,plots,oldTown,lawn}=lot
     const pave=(points,y,color)=>land.quad(...[0,3,2,1].map(k=>at(points[k],y)),color)
     pave(corners,-1.45,sidewalk)
     pave(lawn,-1.14,park?'#487867':towers?'#668188':'#608277')
@@ -239,10 +258,13 @@ export function district(campus){
       }
       return
     }
-    for(const {site:plot,floors:count,tree:pos} of plots){
+    for(const parcel of plots){
+      const {site:plot,floors:count,tree:pos}=parcel
       const shadow=plot.map(([px,pz])=>[px+count*2.3,pz-count*1.7])
       pave(shadow,-1.04,'#415966')
-      house(walls,roofs,plot,count,oldTown,random)
+      if(kit && radius<1120){
+        doorstep(plotHouse(lot,parcel,campus.name.charCodeAt(0)))
+      }else house(walls,roofs,plot,count,oldTown,random)
       if(near)tree(pos,12+random()*9)
     }
     if(near)for(let i=0;i<6;i++){
@@ -270,7 +292,12 @@ export function district(campus){
   for(const {a,b,main,bridge} of plan.roads)avenue(a,b,main,bridge)
   for(const lot of plan.lots)block(lot)
   for(const i of plan.river)canal(i)
-  const houseAt=(site,floors,pitched)=>house(walls,roofs,site,floors,pitched,random)
+  function houseAt(site,floors,pitched){
+    if(!kit)return house(walls,roofs,site,floors,pitched,random)
+    const center=(site[0][1]+site[2][1])/2
+    const facing=center>810||center<40?-1:1
+    doorstep({...homeFor(site,floors,pitched,facing,campus.name.charCodeAt(0)),y:-1.32},true)
+  }
   campusEdge(campus,{land,streets,tree,houseAt,lamp,random})
   // 人行绿带衔接滨河和沿街一侧的街坊，支路交叉口留空。
   for(const {a,b} of plan.roads){
@@ -298,18 +325,21 @@ export function district(campus){
   const lamps=lights.mesh('街区夜灯',root,new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide}))
   const glow=lampHalos(halos)
   root.add(glow)
-  const trees=new T.InstancedMesh(new T.IcosahedronGeometry(1,0),new T.MeshLambertMaterial(),groves.length)
-  const pose=new T.Object3D()
-  groves.forEach(([[x,z],h,color],i)=>{
-    pose.position.set(x,h*.46-1,z)
-    pose.scale.set(h*.43,h*.54,h*.4)
-    pose.rotation.y=i*2.4
-    pose.updateMatrix()
-    trees.setMatrixAt(i,pose.matrix)
-    trees.setColorAt(i,new T.Color(color))
-  })
-  trees.name='街区绿化'
-  root.add(trees)
+  if(kit)kit.place(root,[...housing,...avenuePlanting(campus,plan.roads,housing,avenueTrees)],false)
+  else{
+    const trees=new T.InstancedMesh(new T.IcosahedronGeometry(1,0),new T.MeshLambertMaterial(),groves.length)
+    const pose=new T.Object3D()
+    groves.forEach(([[x,z],h,color],i)=>{
+      pose.position.set(x,h*.46-1,z)
+      pose.scale.set(h*.43,h*.54,h*.4)
+      pose.rotation.y=i*2.4
+      pose.updateMatrix()
+      trees.setMatrixAt(i,pose.matrix)
+      trees.setColorAt(i,new T.Color(color))
+    })
+    trees.name='街区绿化'
+    root.add(trees)
+  }
   function daylight(day){
     facade.material.map=day?dayMap:nightMap
     glow.visible=lamps.visible=!day
@@ -319,8 +349,10 @@ export function district(campus){
     nightMap.dispose()
     glow.material.map.dispose()
     root.traverse(o=>{
-      o.geometry?.dispose()
-      o.material?.dispose()
+      if(!o.userData.kit){
+        o.geometry?.dispose()
+        o.material?.dispose()
+      }
       if(o.isInstancedMesh)o.dispose()
     })
   }

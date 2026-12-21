@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { canopy, leaves } from './landscape-textures.js'
 import { roadWidth } from './campus-data.js'
+import { gateBounds } from './site-plan.js'
 
 // 以实际铺装边界和建筑外轮廓限制山体和树阵，给路口、看台和入口台阶留出空间。
 function plantingArea(campus) {
@@ -10,8 +11,7 @@ function plantingArea(campus) {
   const blocks = campus.buildings.map(b => [b.x, b.center + 7, b.w + 10, b.d + 26])
   blocks.push(...campus.extras, campus.track)
   if (campus.courts) blocks.push(campus.courts)
-  const [gx, gz] = campus.nodes.gate
-  blocks.push([gx, gz, 92, 16])
+  blocks.push(gateBounds(campus))
   const point = new T.Vector3(), nearest = new T.Vector3()
   function clearance(x, z) {
     point.set(x, 0, z)
@@ -45,7 +45,9 @@ function terrain(scene, campus, clearance, grass) {
       const ridge = .91 + .1 * Math.sin(a * 6 + b * 3) + .12 * Math.cos(b * 8)
       const rim = Math.max(0, 1 - a * a - b * b)
       const fade = rim ? T.MathUtils.smoothstep(clearance(x + cx, z + cz), 4, 42) : 0
-      const y = height * ridge * rim ** 2 * fade - 1.5
+      // Only bury the outer grid. Keep the height field and planting seed on land unchanged.
+      const skirt = rim === 0 ? .9 : 0
+      const y = height * ridge * rim ** 2 * fade - 1.5 - skirt
       p.setY(i, y)
       const tint = base.clone().lerp(high, Math.max(0, y / height))
       tint.multiplyScalar(.93 + .07 * Math.sin(.089 * x + .054 * z))
@@ -87,7 +89,7 @@ function inPolygon(outline, x, z) {
 }
 
 // 树干、阔叶、针叶分别实例化，地表阴影共用一个网格，绘制批次与树木数量无关。
-export function plantCampus(scene, campus, random, grass = null) {
+export function plantCampus(scene, campus, random, grass = null, kit, props = []) {
   const clearance = plantingArea(campus)
   const groundY = terrain(scene, campus, clearance, grass)
   const trunk = [], foliage = [], needles = [], trees = []
@@ -108,7 +110,16 @@ export function plantCampus(scene, campus, random, grass = null) {
     const y = groundY(x, z)
     if (y < 0 || clearance(x, z) < h * .25 || campus.water.some(poly => inPolygon(poly, x, z))) return
     if (trees.some(t => (x - t.x) ** 2 + (z - t.z) ** 2 < ((t.h + h) * .29) ** 2)) return
-    trees.push({ x, z, h })
+    if (props.some(p => (x-p.x)**2 + (z-p.z)**2 < (p.radius + 2.5)**2)) return
+    const specimen = { x, y, z, h, woodland }
+    trees.push(specimen)
+    if (kit) {
+      const choice = random()
+      const name = woodland && choice < .49 ? 'grove' : choice < (woodland ? .71 : .15) ? 'cedar'
+        : choice > (woodland ? .94 : .74) ? 'ginkgo' : 'camphor'
+      Object.assign(specimen, {name, angle: random()*Math.PI*2, tint: .8+.31*random()})
+      return
+    }
     const point = (a, b, c) => new T.Vector3(x + a * h, y + b * h, z + c * h)
     const bark = new T.Color('#806249').multiplyScalar(.73 + random() * .46)
     const axis = (random() - .5) * .12
@@ -158,22 +169,28 @@ export function plantCampus(scene, campus, random, grass = null) {
     mesh.name = name
     scene.add(mesh)
   }
-  batch('树干与分枝', trunk, new T.CylinderGeometry(.46, 1, 1, 7, 1, true))
-  batch('阔叶树冠', foliage, canopy(false), leaves(false))
-  batch('针叶树冠', needles, canopy(true), leaves(true))
+  if (kit) kit.trees(scene, trees)
+  else {
+    batch('树干与分枝', trunk, new T.CylinderGeometry(.46, 1, 1, 7, 1, true))
+    batch('阔叶树冠', foliage, canopy(false), leaves(false))
+    batch('针叶树冠', needles, canopy(true), leaves(true))
+  }
   const positions = [], colors = [], indices = []
   for (const { x, z, h } of trees) {
     const first = positions.length / 3
-    for (let j = 0; j <= 3; j++) {
+    positions.push(x, groundY(x, z) + .14, z)
+    colors.push(1, 1, 1, .6)
+    for (let j = 1; j <= 3; j++) {
       for (let i = 0; i < 12; i++) {
         const a = i * Math.PI / 6
         const px = x + j * h * (.15 * Math.cos(a) + .042)
         const pz = z + j * h * (.127 * Math.sin(a) - .033)
         positions.push(px, groundY(px, pz) + .14, pz)
-        colors.push(1, 1, 1, [.6, .38, .26, 0][j])
-        if (j === 0) continue
-        const l = first + (j - 1) * 12 + i, r = first + (j - 1) * 12 + (i + 1) % 12
-        indices.push(l, r, l + 12, r, r + 12, l + 12)
+        colors.push(1, 1, 1, [.38, .26, 0][j - 1])
+        const start = first + 1 + (j - 1) * 12
+        const l = start + i, r = start + (i + 1) % 12
+        if (j === 1) indices.push(first, r, l)
+        else indices.push(l - 12, r - 12, l, r - 12, r, l)
       }
     }
   }
@@ -247,9 +264,14 @@ function figureParts() {
 }
 
 // 使用 +X 作为前向。头、肩、髋、肘和膝分别活动，鞋底零高度对应路面。
-export function createPedestrian(index = 0) {
-  const root = new T.Group(), joint = figureParts()
+export function createPedestrian(index = 0, kit) {
   const style = index % outfits.length
+  const root = new T.Group(), makePart = kit ? kit.jointFactory(style) : figureParts()
+  function joint(key, parent, x, y, z, build) {
+    const part=makePart(parent,x,y,z,build,key)
+    part.userData.joint=key
+    return part
+  }
   const { coat, pants, bag, shirt, skin, hair } = outfits[style]
   const scale = [1, .96, 1.035][style]
   root.scale.setScalar(scale)
@@ -259,8 +281,8 @@ export function createPedestrian(index = 0) {
   shadow.position.y = .018
   shadow.scale.set(2.6, 1, 1.26)
   root.add(shadow)
-  const pelvis = joint(root, 0, 0, 0, sphere => sphere(pants, 0, .1, 0, .57, .53, .84))
-  const torso = joint(pelvis, 0, .22, 0, (sphere, round) => {
+  const pelvis = joint('pelvis', root, 0, 0, 0, sphere => sphere(pants, 0, .1, 0, .57, .53, .84))
+  const torso = joint('torso', pelvis, 0, .22, 0, (sphere, round) => {
     round(coat, 0, 1.1, 0, .7, 2.54, 1.02)
     sphere(coat, 0, 2.1, 0, .66, .50, 1.16)
     round(coat, 0, 2.48, 0, .54, .29, .63)
@@ -279,7 +301,7 @@ export function createPedestrian(index = 0) {
       sphere(bag, .47, 1.74, side * .67, .145, .83, .105, .01)
     }
   })
-  const head = joint(torso, .12, 3.35, 0, sphere => {
+  const head = joint('head', torso, .12, 3.35, 0, sphere => {
     sphere(skin, .035, -.035, 0, .57, .69, .5)
     sphere(skin, .575, -.09, 0, .095, .106, .072)
     sphere('#985745', .545, -.305, 0, .02, .024, .12)
@@ -297,43 +319,82 @@ export function createPedestrian(index = 0) {
     }
   })
   const sideJoints = [-1, 1].map(side => {
-    const arm = joint(torso, 0, 2.17, side * 1.01, (sphere, round) => {
+    const suffix=side<0?'L':'R'
+    const arm = joint('arm'+suffix, torso, 0, 2.17, side * 1.01, (sphere, round) => {
       sphere(coat, 0, -.19, 0, .344, .54, .318)
       round(coat, 0, -.78, 0, .31, 1.45, .302)
     })
-    const forearm = joint(arm, 0, -1.46, 0, (sphere, round) => {
+    const forearm = joint('forearm'+suffix, arm, 0, -1.46, 0, (sphere, round) => {
       sphere(coat, 0, 0, 0, .29, .29, .29)
       round(coat, 0, -.605, 0, .254, 1.23, .245)
       round(shirt, 0, -1.24, 0, .22, .155, .235)
       sphere(skin, 0, -1.57, 0, .208, .354, .17)
     })
-    const thigh = joint(pelvis, 0, 0, side * .445, (sphere, round) => {
+    const thigh = joint('thigh'+suffix, pelvis, 0, 0, side * .445, (sphere, round) => {
       round(pants, 0, -1, 0, .40, 2.17, .386)
       sphere(pants, 0, -.3, 0, .432, .63, .416)
     })
-    const shin = joint(thigh, 0, -2.15, 0, (sphere, round) => {
+    const shin = joint('shin'+suffix, thigh, 0, -2.15, 0, (sphere, round) => {
       sphere(pants, 0, 0, 0, .355, .364, .35)
       round(pants, 0, -.98, 0, .317, 1.99, .31)
       round(shirt, 0, -2.05, 0, .21, .25, .218)
     })
-    const shoe = joint(shin, 0, -2.15, 0, sphere => {
+    const shoe = joint('shoe'+suffix, shin, 0, -2.15, 0, sphere => {
       sphere(bag, .22, -.089, 0, .69, .26, .326, -.12)
       sphere(shirt, .235, -.288, 0, .712, .112, .341)
     })
     return { side, arm, forearm, thigh, shin, shoe }
   })
 
+  // 两段腿在三维空间求解，支撑脚锁在路径上的同一点，转弯时也保持接地。
+  const down=new T.Vector3(0,-1,0), up=new T.Vector3(0,1,0)
+  const target=new T.Vector3(), direction=new T.Vector3(), pole=new T.Vector3()
+  const knee=new T.Vector3(), lower=new T.Vector3()
+  const inverse=new T.Quaternion(), desired=new T.Quaternion(), pitch=new T.Quaternion()
+  const hinge=new T.Vector3(0,0,1)
+  function pathLeg({side,thigh,shin,shoe},cycle,path) {
+    const stride=4.4*scale, swing=Math.max(0,(cycle-.54)/.46)
+    const ease=swing*swing*(3-2*swing), lift=Math.sin(Math.PI*swing)**2
+    const foot=path.sample(path.travel-cycle*stride+stride*(.27+ease))
+    const lateral=side*.445*scale
+    const fx=foot.x+Math.sin(foot.heading)*lateral-root.position.x
+    const fz=foot.z+Math.cos(foot.heading)*lateral-root.position.z
+    const c=Math.cos(root.rotation.y),s=Math.sin(root.rotation.y)
+    target.set((fx*c-fz*s)/scale, .4+.61*lift-pelvis.position.y,
+      (fx*s+fz*c)/scale-pelvis.position.z-side*.445)
+    const distance=target.length(), half=Math.min(distance,4.3)/2
+    direction.copy(target).normalize()
+    // 膝盖略朝外，避免转身时两条腿的网格相互穿插。
+    pole.set(1,0,side*.4)
+    pole.addScaledVector(direction,-pole.dot(direction)).normalize()
+    knee.copy(direction).multiplyScalar(half).addScaledVector(pole,Math.sqrt(Math.max(0,2.15**2-half**2)))
+    thigh.quaternion.setFromUnitVectors(down,lower.copy(knee).normalize())
+    lower.copy(target).sub(knee).normalize().applyQuaternion(inverse.copy(thigh.quaternion).invert())
+    shin.quaternion.setFromUnitVectors(down,lower)
+    inverse.copy(thigh.quaternion).multiply(shin.quaternion).invert()
+    desired.setFromAxisAngle(up,foot.heading-root.rotation.y)
+      .multiply(pitch.setFromAxisAngle(hinge,-.23*lift))
+    shoe.quaternion.copy(inverse).multiply(desired)
+  }
+
   // 支撑期鞋底相对地面静止，摆动期抬脚。两段等长腿按目标脚踝位置反解膝盖弯曲角度。
-  function walk(time, speed = 6.8) {
-    const phase = (time * speed / (6.8 * scale) + index * .377) % 1
+  function walk(time, speed = 6.8, path) {
+    const phase = (((path?path.travel/(4.4*scale):time*speed/(6.8*scale))+index*.377)%1+1)%1
     const stride = phase * Math.PI * 2
-    pelvis.position.y = 4.34 - .15 * Math.cos(2 * stride)
+    pelvis.position.y = path ? 4.23-.12*Math.cos(2*stride) : 4.34-.15*Math.cos(2*stride)
     pelvis.position.z = -.065 * Math.sin(stride)
     torso.rotation.y = .1 * Math.cos(stride)
     torso.rotation.z = -.05 + .012 * Math.cos(2 * stride)
     head.rotation.y = -.065 * Math.cos(stride)
     for (const { side, arm, forearm, thigh, shin, shoe } of sideJoints) {
       const cycle = (phase + (side > 0 ? .5 : 0)) % 1
+      if(path){
+        pathLeg({side,thigh,shin,shoe},cycle,path)
+        arm.rotation.z=side*.30*Math.cos(stride)-.09
+        arm.rotation.x=-side*.08
+        forearm.rotation.z=.34+side*.1*Math.cos(stride)
+        continue
+      }
       const swing = Math.max(0, (cycle - .54) / .46)
       const x = swing ? -1.836 * Math.cos(Math.PI * swing) : 1.836 - 6.8 * cycle
       const lift = Math.sin(Math.PI * swing) ** 2

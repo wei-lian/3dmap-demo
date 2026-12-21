@@ -1,0 +1,5 @@
+{
+  "files": [],
+  "complete_reviewed": false,
+  "note": "Relative paths resolve from this project. Declare every external simulation cache, GN bake, sequence/UDIM tile, linked asset and sound dependency here. No wildcard entries."
+}

@@ -1,9 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { Group } from 'three'
 import {getCampus,campusNames,itineraries,summarize,validateCampus,reading,roadWidth} from '../src/views/campus/campus-data.js'
 import {plan,locate,project,continueRoute,nextDestination} from '../src/views/campus/paths.js'
-import {planTraffic,traffic} from '../src/views/campus/scene.js'
+import {planTraffic,walkOnSidewalk} from '../src/views/campus/scene.js'
+import {streetscape} from '../src/views/campus/site-plan.js'
 
 test('园区场景没有汽车，只在分散的主路安排少量人物与管线状态点',()=>{
   for(const key of Object.keys(campusNames)){
@@ -18,34 +18,50 @@ test('园区场景没有汽车，只在分散的主路安排少量人物与管�
     }
   }
 })
-test('三名行人以不同步速沿路行走，双向转弯连续且始终在路面内',()=>{
-  const roads=new Group(),pipes=new Group()
-  const streets=[0,300,600].map(z=>[[0,z],[120,z+90]])
-  const move=traffic(roads,pipes,streets)
-  const people=roads.children.filter(root=>root.name==='校园行人')
-  assert.equal(people.length,3)
-  move(0)
-  const previous=people.map(root=>({point:root.position.clone(),heading:root.rotation.y}))
-  const speeds=new Set()
-  for(let step=1;step<=600;step++){
-    move(step*.1)
-    people.forEach(({position,rotation},i)=>{
-      const {point,heading}=previous[i]
-      const dz=position.z-streets[i][0][1]
-      const along=position.x*.8+dz*.6,lane=dz*.8-position.x*.6
-      assert.ok(along>0&&along<150&&Math.abs(lane)<roadWidth/2)
-      assert.ok(Math.abs(rotation.y-heading)<.16)
-      const speed=position.distanceTo(point)*10
-      assert.ok(speed>6&&speed<7.5)
-      if(step===1)speeds.add(speed.toFixed(1))
-      // 实际位移和人物前向一致，避免返程出现倒走。
-      const forward=(position.x-point.x)*Math.cos(rotation.y)-(position.z-point.z)*Math.sin(rotation.y)
-      assert.ok(forward>speed*.099)
-      point.copy(position)
-      previous[i].heading=rotation.y
-    })
+test('六校区行人沿实际铺装转身，避开家具和机动车道',()=>{
+  for(const key of Object.keys(campusNames)){
+    const campus=getCampus(key), {props,strips,walkways}=streetscape(campus)
+    const paths=planTraffic(campus.streets,{walkways})
+    assert.equal(paths.filter(p=>p.pedestrian).length,3,key)
+    for(const {index,walkway:way} of paths){
+      const paving=strips.filter(s=>s.h===.96&&Math.abs(s.y+s.h/2-way.y)<1e-6)
+      const cycle=2*(way.end-way.start-1.6)+2*Math.PI*.8
+      let previous=walkOnSidewalk(way,0)
+      for(let distance=.1;distance<=cycle+1;distance+=.1){
+        const p=walkOnSidewalk(way,distance)
+        const dx=p.x-previous.x,dz=p.z-previous.z
+        assert.ok(Math.hypot(dx,dz)>.0998,key)
+        assert.ok(dx*Math.cos(p.heading)-dz*Math.sin(p.heading)>.099,key)
+        assert.ok(Math.abs(p.heading-previous.heading)<.126,key)
+        if(Math.round(distance*10)%10===0){
+          assert.ok(paving.some(s=>{
+            const x=p.x-s.x,z=p.z-s.z,c=Math.cos(s.angle),t=Math.sin(s.angle)
+            return Math.abs(x*c-z*t)<=s.w/2+.086&&Math.abs(x*t+z*c)<=s.d/2
+          }),key+' 缺少铺装')
+          for(const prop of props)assert.ok(Math.hypot(p.x-prop.x,p.z-prop.z)>prop.radius+.5,key+' 家具碰撞')
+          for(const [other,[[x,z],[u,v]]] of campus.streets.entries()){
+            if(other===index)continue
+            const a=u-x,b=v-z,t=Math.max(0,Math.min(1,((p.x-x)*a+(p.z-z)*b)/(a*a+b*b)))
+            assert.ok(Math.hypot(p.x-x-t*a,p.z-z-t*b)>roadWidth/2+1.5,key+' 进入车道')
+          }
+        }
+        previous=p
+      }
+    }
   }
-  assert.equal(speeds.size,3)
+})
+test('所有候选人行道都与斜交道路保持安全距离',()=>{
+  for(const key of Object.keys(campusNames)){
+    const campus=getCampus(key), {walkways}=streetscape(campus)
+    for(const way of walkways)for(let s=way.start;s<=way.end;s+=1)for(const lane of [-.8,.8]){
+      const [px,pz]=way.point(s,way.offset+lane)
+      for(const [index,[[x,z],[u,v]]] of campus.streets.entries()){
+        if(index===way.index)continue
+        const dx=u-x,dz=v-z,t=Math.max(0,Math.min(1,((px-x)*dx+(pz-z)*dz)/(dx*dx+dz*dz)))
+        assert.ok(Math.hypot(px-x-t*dx,pz-z-t*dz)>roadWidth/2+1.45,key+' 斜交道路')
+      }
+    }
+  }
 })
 test('异常由固定设备配置产生，并按范围显示预警与离线数量',()=>{
   for(const key of Object.keys(campusNames)){
