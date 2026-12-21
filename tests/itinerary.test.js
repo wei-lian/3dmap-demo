@@ -26,6 +26,43 @@ function position(trip) {
   return [x, z]
 }
 
+test('行走越过教学楼时保留该帧的剩余步长，并立即沿下一段前进', () => {
+  const { trip } = setup()
+  const { visits } = trip.line.value
+  for (const stop of visits.slice(1,-1)) {
+    trip.distance.value = stop.distance - 1
+    trip.advance(4)
+    assert.equal(trip.distance.value, stop.distance + 3)
+    assert.equal(trip.visited.value.at(-1).site, stop.site)
+    assert.equal(trip.done.value, false)
+    const after = position(trip)
+    trip.advance(4)
+    assert.notDeepEqual(position(trip), after)
+  }
+})
+
+test('自定义行走和自动导览可连续经过多个地点，只在终点停止', () => {
+  for (const mode of ['custom','tour']) {
+    const { trip } = setup()
+    if (mode === 'tour') trip.startTour('visit')
+    else {
+      trip.change('gate','west','custom')
+      trip.addVia('class')
+    }
+    const { visits, distance } = trip.line.value
+    assert.ok(visits.length >= 3)
+    trip.advance(visits.at(-2).distance)
+    assert.deepEqual(trip.visited.value, visits.slice(0,-1))
+    assert.deepEqual(trip.via.value, [])
+    trip.advance(1)
+    assert.equal(trip.distance.value, visits.at(-2).distance + 1)
+    trip.advance(distance)
+    assert.equal(trip.distance.value, distance)
+    assert.equal(trip.world.value.site, trip.lastStop.value)
+    assert.ok(trip.done.value)
+  }
+})
+
 // 沿途可能多次经过同一地点。依照播放器的到站顺序推进，检查所有指定地点都确实到达。
 function walk(trip, expected) {
   const pending = expected.slice()

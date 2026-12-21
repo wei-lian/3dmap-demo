@@ -23,6 +23,11 @@ export function useItinerary(campus, { beforeChange, afterChange } = {}) {
   const done = computed(() => distance.value >= line.value.distance)
   const valid = id => typeof id === 'string' && Object.hasOwn(campus.places, id)
 
+  // 途经点只更新已访问列表和介绍。一帧跨过站点时，剩余步长继续计入下一段。
+  function advance(step) {
+    if (step > 0) distance.value = Math.min(line.value.distance, distance.value + step)
+  }
+
   // 路过地点可以触发介绍，但打卡顺序由途经点决定。
   const via = computed(() => {
     const rest = continueRoute(stops.value, world.value, visited.value.map(p => p.site), origin.value)
@@ -113,6 +118,6 @@ export function useItinerary(campus, { beforeChange, afterChange } = {}) {
 
   return {
     stops, origin, kind, distance, line, world, visited, done, first, lastStop, via, available,
-    change, changeEnd, selectMode, addVia, removeVia, clearVia, reverse, startTour, goTo
+    advance, change, changeEnd, selectMode, addVia, removeVia, clearVia, reverse, startTour, goTo
   }
 }

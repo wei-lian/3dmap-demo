@@ -6,7 +6,9 @@ import PaperBuilding from './paper-building.vue'
 import PaperDistrict from './paper-district.vue'
 import { riverBanks, townPlan } from './district-layout.js'
 import NanshanDetails from './nanshan-details.vue'
-const {campus,route,active}=defineProps({campus:Object,route:Array,active:String})
+const {campus,route,active,camera,night,season}=defineProps({
+  campus:Object,route:Array,active:String,camera:Object,night:Boolean,season:String
+})
 const emit=defineEmits(['explore','hover'])
 const [tx,tz,tw,td]=campus.track
 const [gx,gz]=campus.nodes.gate
@@ -105,8 +107,7 @@ for(const [x,z,w,d,h] of campus.hills){
 trees.sort((a,b)=>a.z-b.z)
 </script>
 <template>
-  <g class="drawing" stroke-linecap="round" stroke-linejoin="round"
-    @click="explore" @pointerover="hover(siteId($event))" @pointerleave="hover('')">
+  <PaperDistrict :campus="campus" :layout="neighborhood" :camera="camera" :night="night" :season="season">
     <defs v-once>
       <g id="elm">
         <ellipse cy="2" rx="15" ry="5" fill="#458554" opacity=".34"/>
@@ -196,8 +197,9 @@ trees.sort((a,b)=>a.z-b.z)
         <rect width="12" height="12" fill="#66ab65"/><rect y="12" width="12" height="12" fill="#79bb70"/>
       </pattern>
     </defs>
-    <rect x="-5900" y="-4800" width="13000" height="10400" :fill="detailed?'#cbdca0':'#dcebc2'" pointer-events="none"/>
-    <PaperDistrict :campus="campus" :layout="neighborhood"/>
+  </PaperDistrict>
+  <svg class="drawing paper-layer campus-layer" viewBox="0 0 1200 820" stroke-linecap="round" stroke-linejoin="round"
+    @click="explore" @pointerover="hover(siteId($event))" @pointerleave="hover('')">
     <g class="terrain" :transform="groundMatrix">
       <polygon :points="campus.boundary.join(' ')" :fill="detailed?'#dce8b4':'url(#meadow)'" :stroke="detailed?'#7da15f':'#8ab064'" stroke-width="7"/>
       <polygon :points="campus.boundary.join(' ')" :fill="detailed?'url(#nanshan-grass)':'url(#grass)'" :opacity="detailed ? .46 : .65"/>
@@ -259,7 +261,10 @@ trees.sort((a,b)=>a.z-b.z)
       <use v-for="(t,i) in trees" :key="i" :href="'#'+t.kind" :transform="'translate('+t.x+' '+t.z+') rotate('+t.rotation+') scale('+t.scale+')'" :opacity="t.shade===0 ? .9 : 1"/>
     </g>
     <g v-if="detailed" data-site="lake" :class="{selected:active==='lake'}" :transform="locate(487,480)+' scale(.85)'"><use href="#boat"/></g>
-    <slot/>
+  </svg>
+  <slot/>
+  <svg class="drawing paper-layer building-layer" viewBox="0 0 1200 820" stroke-linecap="round" stroke-linejoin="round"
+    @click="explore" @pointerover="hover(siteId($event))" @pointerleave="hover('')">
     <g class="buildings">
       <g v-for="b in blocks" :key="b.id" :data-site="b.id" :class="{selected:active===b.id}" :transform="locate(b.x,b.center)">
         <rect v-if="active===b.id" transform="matrix(.97 .198 -.31 .73 0 0)" pointer-events="none"
@@ -285,7 +290,7 @@ trees.sort((a,b)=>a.z-b.z)
       <text y="-31" text-anchor="middle" font-size="15" fill="#7b4937" stroke="none" font-weight="bold">绍兴大学</text>
     </g>
     <g pointer-events="none"><use href="#cloud" x="1091" y="143"/><use href="#cloud" x="180" y="119"/><use href="#cloud" x="174" y="778"/></g>
-  </g>
+  </svg>
 </template>
 <style lang="scss">
 .drawing [data-site] {cursor:pointer}

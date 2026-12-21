@@ -31,7 +31,6 @@ const itinerary = useItinerary(campus, {
   beforeChange() {
     const resume = playing.value
     pause()
-    stay = 0
     locked.value = false
     return resume
   },
@@ -46,7 +45,7 @@ const itinerary = useItinerary(campus, {
   }
 })
 const {origin, kind, distance, line, world, visited, done, first, lastStop, via, available,
-  change, changeEnd, addVia, removeVia, clearVia, selectMode, reverse, startTour, goTo} = itinerary
+  advance, change, changeEnd, addVia, removeVia, clearVia, selectMode, reverse, startTour, goTo} = itinerary
 const points = computed(() => line.value.points.map(p => project(p.x, p.z)))
 const hasOutside = computed(() => line.value.points.some(p => p.id !== 'here' && !Object.hasOwn(grounds.nodes, p.id)) ||
   line.value.origin?.edge.some(id => !Object.hasOwn(grounds.nodes,id)))
@@ -78,7 +77,7 @@ const markers = explorer.facilities.map(f => {
 })
 
 const visibleLabels = computed(() => map.distant.value ? labels.filter(p => p.outside) : labels)
-const pinScale = computed(() => Math.min(4, .85 / map.scale.value))
+const pinScale = computed(() => Math.min(4, .85 / map.view.value.scale))
 function labelTransform(p) {
   const size = p.outside ? pinScale.value : Math.min(1.28, Math.max(.78, pinScale.value))
   return translate(p.anchor) + ' scale(' + size + ')'
@@ -93,7 +92,7 @@ function toggleDistrict() {
   districtView()
 }
 
-let savedView, frame, last, stay = 0
+let savedView, frame, last
 function focusObject(target) {
   if (!savedView) savedView = {...map.snapshot(),folded:shell.value.folded}
   pause()
@@ -129,7 +128,7 @@ function overview() {
 }
 function reset() {
   pause()
-  distance.value = stay = 0
+  distance.value = 0
   overview()
 }
 function pause() {
@@ -140,12 +139,7 @@ function walk(now) {
   const dt = Math.max(0,Math.min(.12,(now-last)/1000)) * speed.value
   last = now
   if (!document.hidden) {
-    if (stay>0) stay -= dt
-    else {
-      const target = line.value.visits[visited.value.length]?.distance ?? line.value.distance
-      distance.value = Math.min(distance.value + dt*characters[avatar.value].speed,target)
-      if (distance.value === target) stay = 1.25
-    }
+    advance(dt * characters[avatar.value].speed)
     if (locked.value) map.follow(position.value)
     if (done.value) { pause();return }
   }
@@ -156,7 +150,7 @@ function followWalker() {
   map.fly(position.value.x, position.value.z-36, innerWidth<=760 ? 2.8 : 1.55)
 }
 function play() {
-  if (done.value) { distance.value = 0;stay = 0 }
+  if (done.value) distance.value = 0
   if (innerWidth<=760) shell.value.folded = true
   playing.value = true
   last = performance.now()
@@ -197,46 +191,55 @@ onBeforeUnmount(()=>{ pause();window.removeEventListener('keydown',key) })
 </script>
 <template>
   <MapShell ref="shell" :campus="campus" :object-id="object?.site?.outside ? undefined : object?.id" :detail="showDetail" paper @zoom="map.magnify" @reset="overview">
-    <svg ref="host" class="paper-map" :class="[season,{night}]" aria-label="绍兴大学轴测插画地图" @wheel.prevent="map.wheel" @pointerdown="map.down"
-      @pointermove="map.move($event);if(map.dragged())locked=false" @pointerup="map.up" @pointercancel="map.up" @lostpointercapture="map.up" @pointerleave="map.up">
-      <defs><marker id="arrowhead" markerWidth="14" markerHeight="14" markerUnits="userSpaceOnUse" refX="7" refY="7" orient="auto"><path d="M1 1L13 7L1 13L4 7Z" fill="#d24c28" stroke="white"/></marker></defs>
-      <g :transform="map.transform.value">
-        <Illustration :campus="grounds" :route="line.points" :active="activeId" @explore="explore" @hover="id=>explorer.highlightObject(id?explorer.idOf(id):null)">
-        <g class="itinerary" stroke-linecap="round" stroke-linejoin="round" fill="none" pointer-events="none">
-          <polyline :points="trace" stroke="#fffbed" stroke-width="12"/>
-          <polyline :points="trace" stroke="#dd552e" stroke-width="6" stroke-dasharray="9 9" marker-mid="url(#arrowhead)" marker-end="url(#arrowhead)"/>
-          <polyline :points="covered" stroke="#118773" stroke-width="6"/>
-          <circle v-for="p in line.visits" :key="p.distance" :transform="translate(project(p.x,p.z))" r="7" :fill="p.distance<=distance?'#187e67':'#d95530'" stroke="#fff6de" stroke-width="3"/>
-        </g>
+    <div ref="host" class="paper-map" :class="[season,{night}]" role="region" aria-label="绍兴大学轴测插画地图"
+      @wheel.prevent="map.wheel($event) && (locked=false)" @pointerdown="map.down"
+      @pointermove="map.move($event) && (locked=false)" @pointerup="map.up" @pointercancel="map.up" @lostpointercapture.self="map.up" @pointerleave="map.up">
+      <div class="drawing paper-base" :style="{background:grounds.key==='nanshan'?'#cbdca0':'#dcebc2'}"/>
+      <div class="paper-world" :style="{transform:map.view.value.transform,'--detail':map.detailScale.value}">
+        <Illustration :campus="grounds" :route="line.points" :active="activeId" :camera="map.view" :night="night" :season="season"
+          @explore="explore" @hover="id=>explorer.highlightObject(id?explorer.idOf(id):null)">
+          <svg class="paper-layer route-layer" viewBox="0 0 1200 820" aria-hidden="true">
+            <defs><marker id="arrowhead" markerWidth="14" markerHeight="14" markerUnits="userSpaceOnUse" refX="7" refY="7" orient="auto"><path d="M1 1L13 7L1 13L4 7Z" fill="#d24c28" stroke="white"/></marker></defs>
+            <g class="itinerary" stroke-linecap="round" stroke-linejoin="round" fill="none" pointer-events="none">
+              <polyline :points="trace" stroke="#fffbed" stroke-width="12"/>
+              <polyline :points="trace" stroke="#dd552e" stroke-width="6" stroke-dasharray="9 9" marker-mid="url(#arrowhead)" marker-end="url(#arrowhead)"/>
+              <polyline :points="covered" stroke="#118773" stroke-width="6"/>
+              <circle v-for="p in line.visits" :key="p.distance" :transform="translate(project(p.x,p.z))" r="7" :fill="p.distance<=distance?'#187e67':'#d95530'" stroke="#fff6de" stroke-width="3"/>
+            </g>
+          </svg>
         </Illustration>
-        <g v-if="map.distant.value" class="spot campus-label" role="button" tabindex="0"
-          :aria-label="'返回'+campus.name+'校区'" :transform="'translate(565 185) scale('+pinScale+')'"
-          @click="!map.dragged() && overview()" @keydown.enter="overview" @keydown.space.prevent="overview">
-          <path d="M-10 12L0 27L10 12" fill="#146452" stroke="#fffce5" stroke-width="2"/>
-          <rect x="-66" y="-21" width="132" height="40" rx="18"/>
-          <Landmark x="-53" y="-12" width="22" height="22"/>
-          <text x="11" y="5.5" font-size="17" font-weight="bold" text-anchor="middle">{{campus.name}}校区</text>
-        </g>
-        <g v-for="p in visibleLabels" :key="p.id" class="spot"
-          :class="{outside:p.outside,seen:visited.some(v=>v.site===p.id),here:activeId===p.id,hovered:explorer.highlighted.value?.site?.id===p.id}"
-          :transform="labelTransform(p)" @click="explore(p.id)" role="button" tabindex="0" :aria-label="'探索'+p.name"
-          @keydown.enter="select(p.id)" @keydown.space.prevent="select(p.id)">
-          <rect :x="-p.name.length*8-10" y="-14" :width="20+p.name.length*16" height="28" rx="10"/>
-          <text y="5.5" font-size="16" font-weight="bold" text-anchor="middle">{{p.name}}</text>
-        </g>
-        <g v-for="f in map.distant.value ? [] : markers" :key="f.id" :transform="translate(f.anchor)">
-          <path :d="'M'+Math.sign(f.dx)*35+' 10 L'+f.dx+' '+f.dz" stroke="#267658" stroke-width="1.6" stroke-dasharray="3 3" pointer-events="none"/>
-          <g class="service-pin" :class="{active:object?.id===f.id}" :transform="'translate('+f.dx+' '+f.dz+')'"
-            @click.stop="explore(f.id)" role="button" tabindex="0" :aria-label="'探索'+f.name"
-            @keydown.enter.stop="select(f.id)" @keydown.space.prevent="select(f.id)">
-            <rect x="-54" y="-15" width="108" height="30" rx="15"/>
-            <component :is="facilityIcons[f.key]" x="-45" y="-9" width="18" height="18"/>
-            <text x="11" y="5" text-anchor="middle">{{ f.name }}</text>
+      </div>
+      <svg class="paper-overlay">
+        <g :transform="map.view.value.overlay">
+          <g v-if="map.distant.value" class="spot campus-label" role="button" tabindex="0"
+            :aria-label="'返回'+campus.name+'校区'" :transform="'translate(565 185) scale('+pinScale+')'"
+            @click="!map.dragged() && overview()" @keydown.enter="overview" @keydown.space.prevent="overview">
+            <path d="M-10 12L0 27L10 12" fill="#146452" stroke="#fffce5" stroke-width="2"/>
+            <rect x="-66" y="-21" width="132" height="40" rx="18"/>
+            <Landmark x="-53" y="-12" width="22" height="22"/>
+            <text x="11" y="5.5" font-size="17" font-weight="bold" text-anchor="middle">{{campus.name}}校区</text>
           </g>
+          <g v-for="p in visibleLabels" :key="p.id" class="spot"
+            :class="{outside:p.outside,seen:visited.some(v=>v.site===p.id),here:activeId===p.id,hovered:explorer.highlighted.value?.site?.id===p.id}"
+            :transform="labelTransform(p)" @click="explore(p.id)" role="button" tabindex="0" :aria-label="'探索'+p.name"
+            @keydown.enter="select(p.id)" @keydown.space.prevent="select(p.id)">
+            <rect :x="-p.name.length*8-10" y="-14" :width="20+p.name.length*16" height="28" rx="10"/>
+            <text y="5.5" font-size="16" font-weight="bold" text-anchor="middle">{{p.name}}</text>
+          </g>
+          <g v-for="f in map.distant.value ? [] : markers" :key="f.id" :transform="translate(f.anchor)">
+            <path :d="'M'+Math.sign(f.dx)*35+' 10 L'+f.dx+' '+f.dz" stroke="#267658" stroke-width="1.6" stroke-dasharray="3 3" pointer-events="none"/>
+            <g class="service-pin" :class="{active:object?.id===f.id}" :transform="'translate('+f.dx+' '+f.dz+')'"
+              @click.stop="explore(f.id)" role="button" tabindex="0" :aria-label="'探索'+f.name"
+              @keydown.enter.stop="select(f.id)" @keydown.space.prevent="select(f.id)">
+              <rect x="-54" y="-15" width="108" height="30" rx="15"/>
+              <component :is="facilityIcons[f.key]" x="-45" y="-9" width="18" height="18"/>
+              <text x="11" y="5" text-anchor="middle">{{ f.name }}</text>
+            </g>
+          </g>
+          <Walker :position="position" :character="characters[avatar]" :moving="playing" :stride="playing?Math.sin(distance/4):0" @click="showWalker"/>
         </g>
-        <Walker :position="position" :character="characters[avatar]" :moving="playing" :stride="playing?Math.sin(distance/4):0" @click="showWalker"/>
-      </g>
-    </svg>
+      </svg>
+    </div>
     <div class="glass scenery">
       <button class="range-switch" :aria-pressed="map.outside.value" @click="toggleDistrict">
         <Landmark v-if="map.outside.value"/><Map v-else/>{{map.outside.value?'返回校园':'校园周边'}}
@@ -325,7 +328,17 @@ onBeforeUnmount(()=>{ pause();window.removeEventListener('keydown',key) })
 </template>
 <style lang="scss">
 .atlas.paper {
-  .paper-map {scroll-padding-left:var(--panel);scroll-padding-right:var(--sheet);display:block;width:100%;height:100%;cursor:grab;touch-action:none;user-select:none;background:#d5e492}
+  .paper-map {scroll-padding-left:var(--panel);scroll-padding-right:var(--sheet);position:relative;overflow:clip;width:100%;height:100%;cursor:grab;touch-action:none;user-select:none;background:#cbdca0;contain:strict}
+  .paper-base {position:absolute;inset:0;pointer-events:none}
+  .paper-world {position:absolute;inset:0;transform-origin:0 0;will-change:transform}
+  .paper-layer {position:absolute;top:0;left:0;width:1200px;height:820px;overflow:visible;pointer-events:none}
+  .campus-layer,.route-layer,.building-layer {
+    width:calc(1200px * var(--detail));height:calc(820px * var(--detail));
+    transform-origin:0 0;transform:scale(calc(1 / var(--detail)));will-change:transform
+  }
+  .paper-overlay {position:absolute;inset:0;width:100%;height:100%;pointer-events:none;transform:translateZ(0)}
+  .paper-overlay :is(.spot,.service-pin,.walker),.drawing [data-site] {pointer-events:visiblePainted}
+  .glass {backdrop-filter:none;background:#fffdf6}
   .paper-map:active {cursor:grabbing}
   .spot,.service-pin {cursor:pointer}
   .spot rect {stroke:#9b7853;stroke-width:1.7;fill:#fff9dc}

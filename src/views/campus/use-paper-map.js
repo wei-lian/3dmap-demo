@@ -1,92 +1,119 @@
-import {ref,computed,onMounted,onBeforeUnmount,watch} from 'vue'
+import { shallowRef, computed, onMounted, onBeforeUnmount, watch } from 'vue'
+import { frameCamera, gestureView, limitView, wheelZoom } from './paper-camera.js'
 
-// 屏幕像素与插画坐标变换，支持鼠标拖动、滚轮和双指缩放。
-export function usePaperMap(shell,host,detail){
-  const viewport=ref({w:0,h:0,left:0,right:0}), center=ref({x:600,z:409}),zoom=ref(1)
-  const distant=computed(()=>zoom.value<.71)
-  const outside=computed(()=>distant.value || center.value.x < 30 || center.value.x > 1170 ||
+export function usePaperMap(shell, host, detail) {
+  const viewport = shallowRef({w:0,h:0,left:0,right:0})
+  const center = shallowRef({x:600,z:409,zoom:1})
+  const camera = frameCamera(center.value, next => { center.value = next })
+  const distant = computed(() => center.value.zoom < .71)
+  const outside = computed(() => distant.value || center.value.x < 30 || center.value.x > 1170 ||
     center.value.z < 0 || center.value.z > 890)
-  // 以两侧面板之间的可用空间为取景范围，窄屏给底部详情抽屉留出空间。
-  const compact=computed(()=>viewport.value.w<=760)
-  const left=computed(()=>!compact.value && !shell.value?.folded ? viewport.value.left : 0)
-  const right=computed(()=>!compact.value && detail.value ? viewport.value.right : 0)
-  const base=computed(()=>Math.max(.1, Math.min((viewport.value.w-left.value-right.value)/1160,viewport.value.h/834)))
-  // 屏幕比例较窄时，最远视角仍需落在已绘制的郊野范围内。
-  const lower=computed(()=>Math.min(.68,Math.max(.46,viewport.value.w/4700/base.value,viewport.value.h/3600/base.value)))
-  const scale=computed(()=>base.value*Math.max(lower.value,zoom.value))
-  const origin=computed(()=>({x:(viewport.value.w+left.value-right.value)/2,y:viewport.value.h*(compact.value&&detail.value ? .30 : .5)}))
-  const snapshot=()=>({...center.value,zoom:zoom.value})
-  const transform=computed(()=>'translate('+origin.value.x+' '+origin.value.y+') scale('+scale.value+') translate('+-center.value.x+' '+-center.value.z+')')
-  const touches=new Map()
-  let obs,dragged=false,frame
-  function clamp(x,z){
-    const dx=Math.max(130,Math.min(1090,2480-viewport.value.w/(2*scale.value)))
-    const dz=Math.max(220,Math.min(860,2040-viewport.value.h/(2*scale.value)))
-    center.value={x:Math.max(600-dx,Math.min(600+dx,x)),z:Math.max(510-dz,Math.min(510+dz,z))}
+  // 以两侧面板之间的可用空间取景，窄屏给底部详情抽屉留出空间。
+  const bounds = computed(() => {
+    const {w,h} = viewport.value
+    const compact = w <= 760
+    const left = !compact && !shell.value?.folded ? viewport.value.left : 0
+    const right = !compact && detail.value ? viewport.value.right : 0
+    const base = Math.max(.1, Math.min((w-left-right)/1160,h/834))
+    const lower = Math.min(.68,Math.max(.46,w/4700/base,h/3600/base))
+    const origin = {x:(w+left-right)/2, y:h*(compact && detail.value ? .30 : .5)}
+    return {w,h,base,lower,origin}
+  })
+  // 底图、路线和交互标注共用同一帧的相机，避免各层错位。
+  const view = computed(() => {
+    const {w,h,base,origin} = bounds.value
+    const scale = base * center.value.zoom
+    const x = origin.x - center.value.x*scale, y = origin.y - center.value.z*scale
+    return {w,h,scale,x,y,transform:'translate3d('+x+'px,'+y+'px,0) scale('+scale+')',
+      overlay:'translate('+x+' '+y+') scale('+scale+')'}
+  })
+  watch(bounds, value => camera.set(limitView(camera.read(),value)), {flush:'sync'})
+
+  // 连续缩放时复用已绘制的图层，倍率稳定后按最终尺寸重新栅格化 SVG。
+  const detailScale = shallowRef(1)
+  let settle
+  watch(() => view.value.scale, scale => {
+    clearTimeout(settle)
+    if (scale < detailScale.value * .8) detailScale.value = 1
+    if (scale > 1.15) settle = setTimeout(() => { detailScale.value = Math.min(3.5,scale) },250)
+  })
+
+  const touches = new Map()
+  let obs, rect, dragged = false, flight = 0
+  function interrupt() {
+    if (flight) cancelAnimationFrame(flight)
+    flight = 0
   }
-  watch(viewport,()=>clamp(center.value.x,center.value.z))
-  function magnify(factor,x=origin.value.x,y=origin.value.y){
-    cancelAnimationFrame(frame);frame=0
-    const before=scale.value
-    zoom.value=Math.max(lower.value,Math.min(5,Math.max(lower.value,zoom.value)*factor))
-    const delta=1/before-1/scale.value
-    clamp(center.value.x+(x-origin.value.x)*delta,center.value.z+(y-origin.value.y)*delta)
+  function magnify(factor,x=bounds.value.origin.x,y=bounds.value.origin.y,dx=0,dy=0) {
+    interrupt()
+    camera.queue(gestureView(camera.read(),bounds.value,factor,x,y,dx,dy))
   }
-  function wheel(e){
-    const rect=host.value.getBoundingClientRect()
-    magnify(e.deltaY<0?1.13:1/1.13,e.clientX-rect.left,e.clientY-rect.top)
+  function wheel(e) {
+    if (!e.deltaY) return
+    magnify(wheelZoom(e),e.clientX-rect.left,e.clientY-rect.top)
+    return true
   }
-  function down(e){
-    if(e.button!==0)return
-    cancelAnimationFrame(frame);frame=0
+  function down(e) {
+    if (e.button !== 0 || touches.size >= 2) return
+    interrupt()
+    rect = host.value.getBoundingClientRect()
     touches.set(e.pointerId,e)
-    dragged=touches.size>1
+    dragged = touches.size > 1
   }
-  function move(e){
-    const prev=touches.get(e.pointerId)
-    if(!prev)return
-    const dx=e.clientX-prev.clientX,dy=e.clientY-prev.clientY
-    if(!dragged && Math.hypot(dx,dy)<4)return
-    dragged=true
-    host.value.setPointerCapture(e.pointerId)
-    if(touches.size===2){
-      const other=[...touches.values()].find(t=>t!==prev)
-      const delta=p=>Math.hypot(other.clientX-p.clientX,other.clientY-p.clientY)
-      if(delta(prev)>1){
-        const rect=host.value.getBoundingClientRect()
-        magnify(delta(e)/delta(prev),(other.clientX+prev.clientX)/2-rect.left,(other.clientY+prev.clientY)/2-rect.top)
-        clamp(center.value.x-dx/(2*scale.value),center.value.z-dy/(2*scale.value))
-      }
-    }else clamp(center.value.x-dx/scale.value,center.value.z-dy/scale.value)
+  function move(e) {
+    const prev = touches.get(e.pointerId)
+    if (!prev) return
+    const dx = e.clientX-prev.clientX, dy = e.clientY-prev.clientY
+    if (!dragged && Math.hypot(dx,dy)<4) return
+    dragged = true
+    if (!host.value.hasPointerCapture(e.pointerId)) host.value.setPointerCapture(e.pointerId)
+    if (touches.size === 2) {
+      const other = [...touches.values()].find(t => t !== prev)
+      const span = p => Math.hypot(other.clientX-p.clientX,other.clientY-p.clientY)
+      const before = span(prev)
+      magnify(before > 1 ? span(e)/before : 1,
+        (other.clientX+prev.clientX)/2-rect.left,(other.clientY+prev.clientY)/2-rect.top,dx/2,dy/2)
+    } else magnify(1,undefined,undefined,dx,dy)
     touches.set(e.pointerId,e)
+    return true
   }
-  function up(e){touches.delete(e.pointerId)}
-  function fly(x=600,z=409,target=1){
-    cancelAnimationFrame(frame);frame=0
-    const start=performance.now(),from=center.value,old=zoom.value
-    function step(now){
-      const t=1-(1-Math.max(0,Math.min(1,(now-start)/500)))**3
-      zoom.value=old+(target-old)*t
-      clamp(from.x+(x-from.x)*t,from.z+(z-from.z)*t)
-      frame=t<1?requestAnimationFrame(step):0
+  function up(e) { touches.delete(e.pointerId) }
+  function fly(x=600,z=409,target=1) {
+    interrupt()
+    const start = performance.now(), from = camera.read()
+    function step(now) {
+      const t = 1-(1-Math.max(0,Math.min(1,(now-start)/500)))**3
+      camera.set(limitView({
+        x:from.x+(x-from.x)*t, z:from.z+(z-from.z)*t, zoom:from.zoom+(target-from.zoom)*t
+      },bounds.value))
+      flight = t<1 ? requestAnimationFrame(step) : 0
     }
-    frame=requestAnimationFrame(step)
+    flight = requestAnimationFrame(step)
   }
-  function follow(point){
-    if(!touches.size && !frame)clamp(point.x,point.z-36)
+  function follow(point) {
+    if (!touches.size && !flight) {
+      camera.set(limitView({x:point.x,z:point.z-36,zoom:camera.read().zoom},bounds.value))
+    }
   }
-  onMounted(()=>{
-    function resize(){
-      const style=getComputedStyle(host.value)
-      viewport.value={
+  onMounted(() => {
+    function resize() {
+      const style = getComputedStyle(host.value)
+      rect = host.value.getBoundingClientRect()
+      viewport.value = {
         w:host.value.clientWidth,h:host.value.clientHeight,
         left:(parseFloat(style.scrollPaddingLeft)||312)+20,right:(parseFloat(style.scrollPaddingRight)||340)+20
       }
     }
     resize()
-    obs=new ResizeObserver(resize)
+    obs = new ResizeObserver(resize)
     obs.observe(host.value)
   })
-  onBeforeUnmount(()=>{obs.disconnect();cancelAnimationFrame(frame)})
-  return {snapshot,transform,down,move,up,magnify,wheel,fly,follow,distant,outside,scale,dragged:()=>dragged}
+  onBeforeUnmount(() => {
+    obs?.disconnect()
+    clearTimeout(settle)
+    interrupt()
+    camera.stop()
+    touches.clear()
+  })
+  return {snapshot:camera.read,view,detailScale,down,move,up,magnify,wheel,fly,follow,distant,outside,dragged:()=>dragged}
 }
