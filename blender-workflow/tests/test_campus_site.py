@@ -16,7 +16,8 @@ class SiteTests(unittest.TestCase):
             return {'points': [(x, -1.45, 0), (x, -1.45, 5),
                                (x+6, -1.45, 5), (x+6, -1.45, 0)], 'tint': '#7b959e'}
         data = {
-            'instances': [], 'students': [[]], 'water': [], 'hills': [],
+            'instances': [], 'students': [[{'position': (2, 1.87, 3), 'angle': 0, 'scale': 1}]],
+            'portraitOut': (0, 0, 1), 'water': [], 'hills': [],
             'boundary': [(0, 0), (0, 10), (12, 10), (12, 0)],
             'roadWidth': 19, 'roadSurface': 1.725, 'streets': [((0, 0), (30, 0))],
             'surroundings': [{'name': 'lots', 'quads': [lot(0), lot(6)]}],
@@ -27,7 +28,9 @@ class SiteTests(unittest.TestCase):
             item = SimpleNamespace(mesh=part, visible_shadow=True)
             objects[part.name] = item
             return item
-        assemble(None, decor, lambda *args: None, data)
+        views = assemble(None, decor, lambda *args: None, data)
+        self.assertEqual(views[-1][2][::2], (2, 3))
+        self.assertAlmostEqual(views[-1][2][1], 6.05)
         lots = objects['lots'].mesh
         self.assertEqual(len(lots.polys), 10)
         for poly in lots.polys:

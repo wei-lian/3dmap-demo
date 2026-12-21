@@ -3,7 +3,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { model,landscape,rise,level,statuses,createPedestrian } from './models.js'
 import { roadWidth } from './campus-data.js'
 import { district } from './district.js'
-import { sidewalkWalkways } from './site-plan.js'
+import { roadSurface, sidewalkWalkways } from './site-plan.js'
 
 const sidewalkTurnRadius=.8
 
