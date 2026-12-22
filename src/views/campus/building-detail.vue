@@ -28,6 +28,7 @@ const icons = { 环境监测仪: Thermometer, 智能电表: Gauge, 新风机组:
       <small><Clock3/>{{ object.profile.hours }}</small>
     </div>
     <slot/>
+    <small v-if="b.wings&&b.id==='library'" class="sim-note">分馆在一、二层，监测数据为13号楼整楼演示。</small>
     <p v-if="!level && !paper" class="visit-copy">{{ object.profile.tip }}</p>
     <div v-if="level" class="level-tabs" aria-label="切换楼层">
       <button v-for="row in rows" :key="row.id" :aria-pressed="row.n === level.floor" :title="row.room" @click="$emit('select', row.id)">{{ row.n }}F</button>
@@ -39,7 +40,7 @@ const icons = { 环境监测仪: Thermometer, 智能电表: Gauge, 新风机组:
       <div><small><Gauge/>设备在线率</small><b>{{ stats.rate }}</b> %</div>
     </div>
     <template v-if="!level">
-      <div class="row section-head"><h3><Layers3/>楼层分布</h3><small>{{ b.floors }} 层 · 点击探索</small></div>
+      <div class="row section-head"><h3><Layers3/>{{ b.wings ? '模拟楼层' : '楼层分布' }}</h3><small>{{ b.floors }} 层 · 点击探索</small></div>
       <button v-for="row in [...rows].reverse()" :key="row.id" class="building-subrow" @click="$emit('select', row.id)">
         <b>{{ row.n }}F</b>
         <span>{{ row.room }}<small>{{ row.people }} 人 · {{ row.kwh }} kWh · {{ row.devices.length }} 台</small></span>
@@ -63,7 +64,8 @@ const icons = { 环境监测仪: Thermometer, 智能电表: Gauge, 新风机组:
         <strong :data-status="d.state">{{ d.state }}</strong><ChevronRight/>
       </button>
     </template>
-    <small class="sim-note">开放时间、空间分区及运行数据均为模拟</small>
+    <small v-if="b.wings" class="sim-note">楼层、房间与设备均为模拟，实际使用以现场为准。</small>
+    <small v-else class="sim-note">开放时间、空间分区及运行数据均为模拟</small>
   </section>
 </template>
 

@@ -24,7 +24,11 @@ export function plan(campus,stops,origin=null){
   function connect(start,end){
     const cost=new Map([[start,0]]),prev=new Map(),open=new Set([start])
     while(open.size){
-      const id=[...open].sort((a,b)=>cost.get(a)-cost.get(b))[0]
+      let id,nearest=Infinity
+      for(const candidate of open){
+        const estimate=cost.get(candidate)
+        if(estimate<nearest){nearest=estimate;id=candidate}
+      }
       if(id===end)break
       open.delete(id)
       for(const [next,len] of links.get(id)){
@@ -82,7 +86,7 @@ export function locate(route,travel){
   const pts=route.points,d=Math.min(route.distance,Math.max(0,travel))
   const b=pts.find(p=>p.distance>d)||pts.at(-1),a=pts[pts.indexOf(b)-1]
   const t=(d-a.distance)/(b.distance-a.distance)
-  return {x:a.x+(b.x-a.x)*t,z:a.z+(b.z-a.z)*t,dx:b.x-a.x,dz:b.z-a.z,
+  return {x:t===1?b.x:a.x+(b.x-a.x)*t,z:t===1?b.z:a.z+(b.z-a.z)*t,dx:b.x-a.x,dz:b.z-a.z,
     edge:a.id==='here'?route.origin.edge:[a.id,b.id],site:t===1?b.site:t===0?a.site:null}
 }
 

@@ -1,9 +1,10 @@
 import { shallowRef, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { frameCamera, gestureView, limitView, wheelZoom } from './paper-camera.js'
 
-export function usePaperMap(shell, host, detail) {
+export function usePaperMap(shell, host, detail, home={x:600,z:409,zoom:1}) {
   const viewport = shallowRef({w:0,h:0,left:0,right:0})
-  const center = shallowRef({x:600,z:409,zoom:1})
+  const homeAt = width => typeof home==='function' ? home(width) : home
+  const center = shallowRef({...homeAt(window.innerWidth)})
   const camera = frameCamera(center.value, next => { center.value = next })
   const distant = computed(() => center.value.zoom < .71)
   const outside = computed(() => distant.value || center.value.x < 30 || center.value.x > 1170 ||
@@ -17,17 +18,23 @@ export function usePaperMap(shell, host, detail) {
     const base = Math.max(.1, Math.min((w-left-right)/1160,h/834))
     const lower = Math.min(.68,Math.max(.46,w/4700/base,h/3600/base))
     const origin = {x:(w+left-right)/2, y:h*(compact && detail.value ? .30 : .5)}
-    return {w,h,base,lower,origin}
+    return {w,h,base,lower,origin,left,right}
   })
   // 底图、路线和交互标注共用同一帧的相机，避免各层错位。
   const view = computed(() => {
-    const {w,h,base,origin} = bounds.value
+    const {w,h,base,origin,left,right} = bounds.value
     const scale = base * center.value.zoom
     const x = origin.x - center.value.x*scale, y = origin.y - center.value.z*scale
-    return {w,h,scale,x,y,transform:'translate3d('+x+'px,'+y+'px,0) scale('+scale+')',
+    return {w,h,scale,x,y,left,right,transform:'translate3d('+x+'px,'+y+'px,0) scale('+scale+')',
       overlay:'translate('+x+' '+y+') scale('+scale+')'}
   })
-  watch(bounds, value => camera.set(limitView(camera.read(),value)), {flush:'sync'})
+  // 横竖屏切换时只重排全景，保留手动浏览中的位置与倍率。
+  watch(bounds, (value,previous) => {
+    const oldHome=homeAt(previous.w || window.innerWidth)
+    const current=camera.read()
+    const atHome=current.x===oldHome.x&&current.z===oldHome.z&&current.zoom===oldHome.zoom
+    camera.set(limitView(atHome ? homeAt(value.w) : current,value))
+  }, {flush:'sync'})
 
   // 连续缩放时复用已绘制的图层，倍率稳定后按最终尺寸重新栅格化 SVG。
   const detailScale = shallowRef(1)
@@ -78,7 +85,11 @@ export function usePaperMap(shell, host, detail) {
     return true
   }
   function up(e) { touches.delete(e.pointerId) }
-  function fly(x=600,z=409,target=1) {
+  function fly(x,z,target) {
+    const startView=homeAt(bounds.value.w)
+    x ??= startView.x
+    z ??= startView.z
+    target ??= startView.zoom
     interrupt()
     const start = performance.now(), from = camera.read()
     function step(now) {

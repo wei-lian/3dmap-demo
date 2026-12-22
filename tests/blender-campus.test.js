@@ -2,24 +2,31 @@ import test, { after } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { Box3, Group, Matrix4, PerspectiveCamera, Raycaster, Vector3 } from 'three'
-import { campusKitUrl, parseCampusKit } from '../src/views/campus/blender-kit.js'
+import { campusKitUrl, nanshanKitUrl, parseCampusKit } from '../src/views/campus/blender-kit.js'
+import kitSizes from '../src/views/campus/kit-sizes.json' with { type:'json' }
 import { campusNames, getCampus, roadWidth } from '../src/views/campus/campus-data.js'
 import { createPedestrian, model } from '../src/views/campus/models.js'
 import { district } from '../src/views/campus/district.js'
 import { approach, gateRoad, townPlan } from '../src/views/campus/district-layout.js'
 import { plotHouse, roadSurface, streetscape } from '../src/views/campus/site-plan.js'
 import { planTraffic, traffic, walkOnSidewalk } from '../src/views/campus/scene.js'
+import { humanScale } from '../src/views/campus/nanshan/grounds.js'
 
 const bytes = await readFile(campusKitUrl)
 const kit = await parseCampusKit(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength))
+const siteBytes = await readFile(nanshanKitUrl)
+const siteKit = await parseCampusKit(siteBytes.buffer.slice(siteBytes.byteOffset,siteBytes.byteOffset+siteBytes.byteLength))
 const campus = getCampus('nanshan')
 after(() => kit.dispose())
+after(() => siteKit.dispose())
 
 test('真实 GLB 在各校区按楼宇占地缩放，保留状态色、楼层设备和射线拾取', () => {
-  const base = new Map(campus.buildings.map(b => [b.id, b]))
+  assert.equal(siteKit.nanshan,true)
+  assert.equal(kit.nanshan,false)
   for (const key of Object.keys(campusNames)) {
     const parent = new Group()
-    const buildings = getCampus(key).buildings.map(b => model(b, parent, kit))
+    const library = key==='nanshan'?siteKit:kit
+    const buildings = getCampus(key).buildings.map(b => model(b, parent, library))
     assert.equal(buildings.length, 8)
     assert.equal(buildings.flatMap(m => m.machines).length, 72)
     parent.updateMatrixWorld()
@@ -29,17 +36,17 @@ test('真实 GLB 在各校区按楼宇占地缩放，保留状态色、楼层设
       assert.ok(shell.children.some(m => m.material === accent))
       assert.ok(top > b.height)
       for (const mesh of shell.children) {
-        assert.equal(mesh.scale.x, b.w / base.get(b.id).w)
-        assert.equal(mesh.scale.z, b.d / base.get(b.id).d)
+        assert.equal(mesh.scale.x, key==='nanshan'?1:b.w / kitSizes[b.id][0])
+        assert.equal(mesh.scale.z, key==='nanshan'?1:b.d / kitSizes[b.id][1])
       }
       const ray = new Raycaster(new Vector3(b.x, top + 10, b.center), new Vector3(0, -1, 0))
       assert.ok(ray.intersectObject(shell).length, key + '/' + b.id)
     }
     const window = buildings[0].shell.children.find(m => m.name.endsWith(' · light')).material
     const night = window.color.clone()
-    kit.daylight(true)
+    library.daylight(true)
     assert.ok(!night.equals(window.color))
-    kit.daylight(false)
+    library.daylight(false)
     assert.ok(night.equals(window.color))
   }
 })
@@ -98,23 +105,25 @@ test('行人在铺装上转身，方向连续，支撑鞋底接地', () => {
   assert.ok(actors.children.every((a, i) => a.rotation.y - start[i] < -3))
 })
 
-test('转身时支撑脚锁地，膝盖保持分离', () => {
+for(const [size,library] of [[1,kit],[humanScale,siteKit]])test('转身时支撑脚锁地，膝盖保持分离 · 尺度 '+size, () => {
   const way=planTraffic(campus.streets,{walkways:streetscape(campus).walkways})[2].walkway
   const sample=d=>walkOnSidewalk(way,d)
   const sole=new Vector3(.235,-.4,0)
   for(let i=0;i<3;i++){
-    const {root,walk}=createPedestrian(i,kit), joints=new Map()
+    const {root,walk}=createPedestrian(i,library,size), joints=new Map()
     root.traverse(o=>{if(o.userData.joint)joints.set(o.userData.joint,o)})
     const scale=root.scale.x, gait={travel:0,sample}, previous=new Map()
     let locked=0
-    for(let frame=0;frame<480;frame++){
-      gait.travel=way.end-way.start-1.6-1+frame*4.65/120
+    const speed=4.65*size
+    const samples=Math.ceil(120*(2.8/speed+2))
+    for(let frame=0;frame<samples;frame++){
+      gait.travel=way.end-way.start-1.6-1+frame*speed/120
       const p=sample(gait.travel)
       root.position.set(p.x,p.y,p.z);root.rotation.y=p.heading
-      walk(frame/120,4.65,gait);root.updateMatrixWorld(true)
+      walk(frame/120,speed,gait);root.updateMatrixWorld(true)
       const left=joints.get('shinL').getWorldPosition(new Vector3())
       const right=joints.get('shinR').getWorldPosition(new Vector3())
-      assert.ok(left.distanceTo(right)>.8,'膝部相互穿插')
+      assert.ok(left.distanceTo(right)>.8*size,'膝部相互穿插')
       for(const side of ['L','R']){
         const cycle=((gait.travel/(4.4*scale)+i*.377+(side==='R'?.5:0))%1+1)%1
         const point=sole.clone().applyMatrix4(joints.get('shoe'+side).matrixWorld)
@@ -126,7 +135,7 @@ test('转身时支撑脚锁地，膝盖保持分离', () => {
         }else previous.delete(side)
       }
     }
-    assert.ok(locked>250)
+    assert.ok(locked>samples*.62)
   }
 })
 
@@ -207,6 +216,32 @@ test('街区回收时释放实例，材质与共享网格只在卸载资产库�
   assert.deepEqual(calls, { instance: 1, geo: 0, mat: 0 })
   local.dispose()
   assert.deepEqual(calls, { instance: 1, geo: 1, mat: 1 })
+})
+
+test('南山外墙和树冠的贴图按类复用、随模型库释放，原校区保持原材质', async()=>{
+  const local=await parseCampusKit(siteBytes.buffer.slice(siteBytes.byteOffset,siteBytes.byteOffset+siteBytes.byteLength))
+  const group=new Group(), original=new Group()
+  const placements=['academic','residential','camphor','grove'].map(name=>({name,x:0,z:0}))
+  local.place(group,placements)
+  kit.place(original,placements.slice(2))
+  const part=name=>group.getObjectByName(name+' · stone')
+  const trees=part('camphor').material.map,stone=part('academic').material.map
+  assert.ok(stone&&trees&&stone!==trees)
+  assert.equal(trees,part('grove_far').material.map)
+  assert.equal(stone,part('residential').material.map)
+  assert.equal(original.getObjectByName('grove · stone').material.map,null)
+  for(const mesh of group.children.filter(m=>m.material.map)){
+    const {position,normal,uv}=mesh.geometry.attributes
+    assert.equal(uv.count,position.count)
+    assert.ok(uv.array.every(Number.isFinite))
+    assert.ok(normal.array.every(Number.isFinite))
+  }
+  const calls=[0,0]
+  for(const [index,map] of [trees,stone].entries())map.addEventListener('dispose',()=>calls[index]++)
+  for(const mesh of [...group.children,...original.children])mesh.dispose()
+  assert.deepEqual(calls,[0,0])
+  local.dispose()
+  assert.deepEqual(calls,[1,1])
 })
 
 test('八类远景替身保持原位，视锥外隐藏，切换时不会重复显示', () => {

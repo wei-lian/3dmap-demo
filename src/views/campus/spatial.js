@@ -16,7 +16,9 @@ export function spatialIndex(campus) {
   const facilities = [], roads = []
   for (const site of campus.sites) {
     const b = campus.buildings.find(b => b.id === site.id)
-    const profile = profiles[site.id]
+    const profile = site.profile ?? (campus.details?.[site.id]
+      ? { ...profiles[site.id], tip: site.story, hours: '以校方公告为准' }
+      : profiles[site.id])
     const entry = add({
       id: idOf(site.id), type: b ? 'building' : 'poi', name: site.name, site, profile, building: b,
       status: b && summarize(b.levels).status,
@@ -42,13 +44,17 @@ export function spatialIndex(campus) {
   }
   for (const [node, [x, z]] of Object.entries(campus.nodes)) {
     if (campus.places[node]) continue
-    const site = { id: 'junction:' + node, name: '步行路口 ' + node.toUpperCase(), x, z, story: '此处连接校园步行道路，可沿道路前往相邻教学、生活与景观区域。' }
+    const roadsHere = campus.roadInfo && [...new Set(campus.edges.flatMap((pair,i) =>
+      pair.includes(node) && campus.roadInfo[i] ? [campus.roadInfo[i].name] : []))]
+    const name = roadsHere?.length ? roadsHere.join('与') + '路口' : '步行路口 ' + node.toUpperCase()
+    const site = { id: 'junction:' + node, name, x, z, story: '此处连接校园步行道路，可沿道路前往相邻教学、生活与景观区域。' }
     add({ id: idOf('junction:' + node), type: 'junction', name: site.name, site,
       profile: { hours: '全天通行 · 示意', stay: '路口导向点', tip: site.story },
       position: { x, y: 0, z } })
   }
-  for (const [key, profile] of Object.entries(profiles)) {
-    if (!profile.at) continue
+  for (const [key, entry] of Object.entries(profiles)) {
+    if (!entry.at) continue
+    const profile = campus.services?.[key] ? { ...entry, ...campus.services[key], hours:'以现场公告为准' } : entry
     const site = campus.places[profile.at]
     facilities.push(add({
       id: idOf(key), name: profile.name, type: 'facility', profile, site, key,
@@ -58,10 +64,10 @@ export function spatialIndex(campus) {
   campus.streets.forEach(([[x, z], [u, v]], index) => {
     const ends = campus.edges[index]
     const meters = Math.round(Math.hypot(u - x, v - z) * campus.scale)
-    const label = id => campus.places[id]?.name || '路口 ' + id.toUpperCase()
+    const label = id => campus.places[id]?.name || (campus.roadInfo && objects.get(idOf('junction:'+id))?.name) || '路口 ' + id.toUpperCase()
     roads.push(add({
       id: idOf('road:' + ends.join('-')), type: 'road', index, ends, meters,
-      name: '校园路段 ' + String(index + 1).padStart(2, '0'),
+      name: campus.roadInfo?.[index]?.name ?? '校园路段 ' + String(index + 1).padStart(2, '0'),
       segment: ends.map(label).join(' — '), position: { x: (x + u) / 2, y: 0, z: (z + v) / 2 }
     }))
   })

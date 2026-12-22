@@ -13,8 +13,11 @@ import { usePaperMap } from './use-paper-map.js'
 import { useItinerary } from './use-itinerary.js'
 import { useGuideSelection } from './use-guide-selection.js'
 import { useCampusClock } from './spatial.js'
+import { callouts, roofNumbers, siteAnchor, scaleBar } from './nanshan/paper-labels.js'
+import { searchNanshan } from './nanshan/directory.js'
 
 const grounds = getCampus(useRoute().query.campus)
+const nanshan=!!grounds.wings
 const campus = guideDistrict(grounds)
 const tours = campus.tours ?? itineraries
 const {sites, places, buildings} = campus
@@ -24,7 +27,8 @@ const playing = ref(false), locked = ref(false), speed = ref(1)
 const tick = useCampusClock()
 const {explorer, object, parent, select, close, back} = useGuideSelection(campus, focusObject, restoreMap)
 const showDetail = computed(() => !!object.value)
-const map = usePaperMap(shell, host, showDetail)
+const home=width=>width<=760 ? {x:588,z:430,zoom:1.23} : {x:620,z:430,zoom:1.16}
+const map = usePaperMap(shell, host, showDetail, nanshan ? home : undefined)
 const facilityIcons = {shuttle:BusFront, shop:Store, parcel:Package}
 const modeOptions = {custom:'自定义', ...modes}
 const itinerary = useItinerary(campus, {
@@ -54,13 +58,19 @@ const position = computed(() => screenPosition(world.value))
 const covered = computed(() => [...points.value.filter((_,i) => line.value.points[i].distance < distance.value),position.value].map(p => p.x+','+p.z).join(' '))
 const current = computed(() => places[visited.value.at(-1)?.site] || {name:'途中',story:'从当前路段继续前往下一站。'})
 const nextStop = computed(() => places[line.value.visits[visited.value.length]?.site])
-const results = computed(() => input.value.trim() ? [...sites,...explorer.facilities].filter(p=>p.name.includes(input.value.trim())) : [])
+const searchable=[...sites,...explorer.facilities]
+const results = computed(() => {
+  const query=input.value.trim()
+  if (!query)return []
+  return nanshan ? searchNanshan(searchable,query) : searchable.filter(p=>p.name.includes(query))
+})
 const label = computed(() => playing.value ? '暂停行走' : done.value ? '重新行走' : distance.value ? '继续行走' : '开始行走')
 const routeProgress = computed(() => Math.floor(distance.value / line.value.distance * 100))
 const selectedId = computed(() => object.value?.type === 'facility' ? null : object.value?.site?.id)
 const activeId = computed(() => object.value ? selectedId.value : distance.value > 0 ? current.value.id : null)
 
 function anchor(p) {
+  if(nanshan&&!p.outside)return siteAnchor(grounds,p)
   const b = buildings.find(b => b.id === p.id)
   if (b) return project(b.x,b.center+b.d/2+19)
   if (p.id === 'gate') return project(p.x,p.z+32)
@@ -69,17 +79,27 @@ function anchor(p) {
 }
 function translate(p) { return 'translate('+p.x+' '+p.z+')' }
 // 固定标签的命中区域，鼠标悬停和人物走动不改变位置。
-const labels = sites.map(p=>({...p,anchor:anchor(p)}))
+const labels = sites.map(p=>({...p,title:p.name,anchor:anchor(p)}))
+const numbers=nanshan ? roofNumbers(grounds) : []
 const markers = explorer.facilities.map(f => {
   const p = anchor(f.site)
+  if(nanshan)return {...f,anchor:p}
   const dx = f.key === 'shop' ? -105 : 111
   return {...f,anchor:p,dx,dz:f.key==='shuttle' ? -36 : 30}
 })
 
-const visibleLabels = computed(() => map.distant.value ? labels.filter(p => p.outside) : labels)
+const pins = computed(() => {
+  if(map.distant.value)return {spots:labels.filter(p=>p.outside),services:[],roofs:[]}
+  if(nanshan){
+    const visible=map.outside.value||hasOutside.value||object.value?.site?.outside ? labels : labels.filter(p=>!p.outside)
+    return callouts(visible,markers,numbers,map.view.value,activeId.value)
+  }
+  return {spots:labels,services:markers,roofs:[]}
+})
+const ruler=computed(()=>scaleBar(map.view.value.scale))
 const pinScale = computed(() => Math.min(4, .85 / map.view.value.scale))
 function labelTransform(p) {
-  const size = p.outside ? pinScale.value : Math.min(1.28, Math.max(.78, pinScale.value))
+  const size = p.scale ?? (p.outside ? pinScale.value : Math.min(1.28, Math.max(.78, pinScale.value)))
   return translate(p.anchor) + ' scale(' + size + ')'
 }
 function districtView() {
@@ -101,11 +121,12 @@ function focusObject(target) {
   input.value = ''
   if (innerWidth < 1300) shell.value.folded = true
   const point = target.site ? anchor(target.site) : project(target.position.x, target.position.z)
-  map.fly(point.x, point.z-(target.building ? 54 : 18), innerWidth<=760 ? 2.8 : 1.8)
+  if(nanshan && !target.site?.outside)map.fly(point.x,point.z+6,innerWidth<=760?4.6:2.64)
+  else map.fly(point.x, point.z-(target.building ? 54 : 18), innerWidth<=760 ? 2.8 : 1.8)
 }
 function restoreMap() {
   if (!savedView) return
-  shell.value.folded = savedView.folded
+  shell.value.folded = (nanshan && innerWidth<=760) || savedView.folded
   map.fly(savedView.x, savedView.z, savedView.zoom)
   savedView = null
 }
@@ -191,15 +212,20 @@ onBeforeUnmount(()=>{ pause();window.removeEventListener('keydown',key) })
 </script>
 <template>
   <MapShell ref="shell" :campus="campus" :object-id="object?.site?.outside ? undefined : object?.id" :detail="showDetail" paper @zoom="map.magnify" @reset="overview">
-    <div ref="host" class="paper-map" :class="[season,{night}]" role="region" aria-label="绍兴大学轴测插画地图"
+    <div ref="host" class="paper-map" :class="[season,{night,'nanshan-map':nanshan,'district-view':map.outside.value}]" role="region" aria-label="绍兴大学轴测插画地图"
       @wheel.prevent="map.wheel($event) && (locked=false)" @pointerdown="map.down"
       @pointermove="map.move($event) && (locked=false)" @pointerup="map.up" @pointercancel="map.up" @lostpointercapture.self="map.up" @pointerleave="map.up">
-      <div class="drawing paper-base" :style="{background:grounds.key==='nanshan'?'#cbdca0':'#dcebc2'}"/>
+      <div class="drawing paper-base"/>
       <div class="paper-world" :style="{transform:map.view.value.transform,'--detail':map.detailScale.value}">
         <Illustration :campus="grounds" :route="line.points" :active="activeId" :camera="map.view" :night="night" :season="season"
           @explore="explore" @hover="id=>explorer.highlightObject(id?explorer.idOf(id):null)">
           <svg class="paper-layer route-layer" viewBox="0 0 1200 820" aria-hidden="true">
-            <defs><marker id="arrowhead" markerWidth="14" markerHeight="14" markerUnits="userSpaceOnUse" refX="7" refY="7" orient="auto"><path d="M1 1L13 7L1 13L4 7Z" fill="#d24c28" stroke="white"/></marker></defs>
+            <defs>
+              <marker id="arrowhead" :markerWidth="nanshan?8:14" :markerHeight="nanshan?8:14" viewBox="0 0 14 14"
+                markerUnits="userSpaceOnUse" refX="7" refY="7" orient="auto">
+                <path d="M1 1L13 7L1 13L4 7Z" fill="#d24c28" stroke="white"/>
+              </marker>
+            </defs>
             <g class="itinerary" stroke-linecap="round" stroke-linejoin="round" fill="none" pointer-events="none">
               <polyline :points="trace" stroke="#fffbed" stroke-width="12"/>
               <polyline :points="trace" stroke="#dd552e" stroke-width="6" stroke-dasharray="9 9" marker-mid="url(#arrowhead)" marker-end="url(#arrowhead)"/>
@@ -219,15 +245,20 @@ onBeforeUnmount(()=>{ pause();window.removeEventListener('keydown',key) })
             <Landmark x="-53" y="-12" width="22" height="22"/>
             <text x="11" y="5.5" font-size="17" font-weight="bold" text-anchor="middle">{{campus.name}}校区</text>
           </g>
-          <g v-for="p in visibleLabels" :key="p.id" class="spot"
+          <g v-for="p in pins.spots" :key="p.id" class="spot"
             :class="{outside:p.outside,seen:visited.some(v=>v.site===p.id),here:activeId===p.id,hovered:explorer.highlighted.value?.site?.id===p.id}"
             :transform="labelTransform(p)" @click="explore(p.id)" role="button" tabindex="0" :aria-label="'探索'+p.name"
             @keydown.enter="select(p.id)" @keydown.space.prevent="select(p.id)">
-            <rect :x="-p.name.length*8-10" y="-14" :width="20+p.name.length*16" height="28" rx="10"/>
-            <text y="5.5" font-size="16" font-weight="bold" text-anchor="middle">{{p.name}}</text>
+            <g v-if="p.line" class="ns-leader" pointer-events="none">
+              <path :d="'M0 0L'+p.line" stroke="#fff8df" stroke-width="3.4"/>
+              <path :d="'M0 0L'+p.line" stroke="#447061" stroke-width="1.2"/>
+              <circle :cx="p.line[0]" :cy="p.line[1]" r="3.12" fill="#397764" stroke="#fffae5" stroke-width="1.2"/>
+            </g>
+            <rect :x="-p.title.length*8-10" y="-14" :width="20+p.title.length*16" height="28" :rx="p.line?7:10"/>
+            <text y="5.5" font-size="16" font-weight="bold" text-anchor="middle">{{p.title}}</text>
           </g>
-          <g v-for="f in map.distant.value ? [] : markers" :key="f.id" :transform="translate(f.anchor)">
-            <path :d="'M'+Math.sign(f.dx)*35+' 10 L'+f.dx+' '+f.dz" stroke="#267658" stroke-width="1.6" stroke-dasharray="3 3" pointer-events="none"/>
+          <g v-for="f in pins.services" :key="f.id" :transform="translate(f.anchor)+(nanshan?' scale('+f.scale+')':'')">
+            <path :d="(nanshan?'M0 0':'M'+Math.sign(f.dx)*35+' 10')+' L'+f.dx+' '+f.dz" stroke="#267658" stroke-width="1.6" stroke-dasharray="3 3" pointer-events="none"/>
             <g class="service-pin" :class="{active:object?.id===f.id}" :transform="'translate('+f.dx+' '+f.dz+')'"
               @click.stop="explore(f.id)" role="button" tabindex="0" :aria-label="'探索'+f.name"
               @keydown.enter.stop="select(f.id)" @keydown.space.prevent="select(f.id)">
@@ -236,9 +267,27 @@ onBeforeUnmount(()=>{ pause();window.removeEventListener('keydown',key) })
               <text x="11" y="5" text-anchor="middle">{{ f.name }}</text>
             </g>
           </g>
-          <Walker :position="position" :character="characters[avatar]" :moving="playing" :stride="playing?Math.sin(distance/4):0" @click="showWalker"/>
+          <g v-for="p in pins.roofs" :key="'roof-'+p.id" class="roof-pin" :class="{housing:p.housing,here:activeId===p.id}"
+            :transform="labelTransform(p)" @click="explore(p.id)" role="button" tabindex="0" :aria-label="'楼号 '+p.name"
+            @keydown.enter="select(p.id)" @keydown.space.prevent="select(p.id)">
+            <rect :x="-p.rx" y="-9" :width="p.rx*2" height="18" rx="6"/>
+            <text y="4" text-anchor="middle">{{p.title}}</text>
+          </g>
+          <Walker :scale="nanshan ? .63 : 1" :position="position" :character="characters[avatar]" :moving="playing" :stride="playing?Math.sin(distance/4):0" @click="showWalker"/>
         </g>
       </svg>
+      <div v-if="nanshan&&!map.distant.value&&!showDetail&&!walkerPanel" class="ns-key" aria-label="指北针和示意比例尺">
+        <svg viewBox="-15 -24 30 43" aria-hidden="true">
+          <text y="-14" x="5" text-anchor="middle">北</text>
+          <g transform="rotate(23)">
+            <path d="M0-12L8 13L0 8L-8 13Z" fill="#fffcec" stroke="#236455" stroke-width="1.5"/>
+            <path d="M0-12L0 8L-8 13Z" fill="#236455"/>
+          </g>
+        </svg>
+        <span>约 {{ruler.metres}} 米<svg :width="ruler.width" height="7" aria-hidden="true">
+          <path :d="'M1 0V6H'+(ruler.width-1)+'V0'" stroke="currentColor" fill="none" stroke-width="2"/>
+        </svg></span>
+      </div>
     </div>
     <div class="glass scenery">
       <button class="range-switch" :aria-pressed="map.outside.value" @click="toggleDistrict">
@@ -329,7 +378,40 @@ onBeforeUnmount(()=>{ pause();window.removeEventListener('keydown',key) })
 <style lang="scss">
 .atlas.paper {
   .paper-map {scroll-padding-left:var(--panel);scroll-padding-right:var(--sheet);position:relative;overflow:clip;width:100%;height:100%;cursor:grab;touch-action:none;user-select:none;background:#cbdca0;contain:strict}
-  .paper-base {position:absolute;inset:0;pointer-events:none}
+  .paper-base {position:absolute;inset:0;pointer-events:none;background:#dcebc2}
+  @media(min-width:761px) {
+    &.folded .nanshan-map .ns-key {right:auto;left:22px;bottom:46px}
+  }
+  .nanshan-map {
+    .paper-base {background:radial-gradient(ellipse at 58% 45%,#edf0d4,#f4ebd4 80%)}
+    .paper-district,.district-sprites {opacity:.47}
+    &.district-view :is(.paper-district,.district-sprites) {opacity:.8}
+    .ns-key {
+      position:absolute;right:23px;bottom:20px;display:flex;align-items:end;gap:7px;pointer-events:none;
+      color:#184f42;font-weight:bold;font-size:12px;text-shadow:0 0 3px #fffcde,1px 1px white;
+      &>svg {width:32px;fill:currentColor}
+      span {display:grid;text-align:center;gap:3px;padding:3px 4px;background:#fffbedc9;border-radius:5px}
+      @media(max-width:760px){top:75px;bottom:auto;right:auto;left:14px;align-items:center;gap:2px}
+      @media(max-width:360px){span{display:none}}
+    }
+    &.night .ns-key {background:#fffbedcb;border-radius:5px}
+    .roof-pin {
+      pointer-events:visiblePainted;cursor:pointer;font-size:11px;font-weight:700;
+      rect {stroke:#f8f9e8;stroke-width:1.2;fill:#204d59}
+      text {fill:white;pointer-events:none}
+      &.housing rect {fill:#81543a}
+      &:is(.here,:hover,:focus-visible) rect {fill:#cb5229}
+    }
+    .itinerary {
+      polyline:first-child {stroke-width:7.25}
+      polyline:not(:first-child) {stroke-width:3.69;stroke-dasharray:7 5}
+      circle {r:4.7px;stroke-width:2}
+    }
+    .spot:not(.outside,.seen,.here,.hovered,:hover,:focus-visible,.campus-label) {
+      rect {stroke:#638673;stroke-width:1.48;fill:#fffdf0}
+      text {fill:#284e45}
+    }
+  }
   .paper-world {position:absolute;inset:0;transform-origin:0 0;will-change:transform}
   .paper-layer {position:absolute;top:0;left:0;width:1200px;height:820px;overflow:visible;pointer-events:none}
   .campus-layer,.route-layer,.building-layer {

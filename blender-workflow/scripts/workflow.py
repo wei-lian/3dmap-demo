@@ -276,7 +276,7 @@ def guarded(args):
     campus = args.command in ('campus-sample', 'campus')
     smoke = args.command == 'smoke' or campus
     if campus:
-        args.estimate_ram = max(args.estimate_ram, .48 if args.command == 'campus-sample' else 1.03)
+        args.estimate_ram = max(args.estimate_ram, .48 if args.command == 'campus-sample' else 1.14)
         args.timeout = min(args.timeout, cfg['timeout_seconds'])
     run = ROOT / 'reports/runs' / time.strftime('%Y%m%d-%H%M%S')
     run.mkdir(parents=True, exist_ok=False)
@@ -290,8 +290,8 @@ def guarded(args):
         with TaskLock(lock) as task_lock:
             idle = preflight(cfg, smoke, args.estimate_ram, args.estimate_disk)
             summary['idle_gui_pids'] = [item['pid'] for item in idle]
-            if campus and args.command == 'campus':
-                subprocess.run(['node', str(ROOT / 'scripts/campus_plan.mjs'), str(run / 'plan.json')],
+            if campus:
+                subprocess.run(['node', str(ROOT / 'scripts/campus_plan.mjs'), str(run / 'plan.json'), args.command],
                                check=True, timeout=15)
             command = [cfg['blender'], '--background', '--factory-startup', '--disable-autoexec',
                        '--threads', str(cfg['threads']), '--python-exit-code', '17',

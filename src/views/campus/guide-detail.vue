@@ -5,6 +5,7 @@ import { itineraries } from './campus-data.js'
 import { nearbyPlaces } from './nearby.js'
 import SpatialPanel from './spatial-panel.vue'
 import PaperBuilding from './paper-building.vue'
+import { postcard } from './nanshan/paper-architecture.js'
 import BuildingDetail from './building-detail.vue'
 import DeviceDetail from './device-detail.vue'
 
@@ -17,13 +18,21 @@ const around = ref(false)
 const nearby = computed(() => nearbyPlaces(props.campus, props.explorer, props.object))
 const site = computed(() => props.object.site)
 const profile = computed(() => props.object.profile)
+// 次要楼栋复用自身轮廓，不挂接其他楼宇的模拟监测。
+const card = computed(() => {
+  if (props.object.building?.wings) return postcard(props.object.building)
+  if (site.value?.wing && props.object.type==='poi') {
+    return postcard({id:site.value.id,wings:props.campus.wings.filter(v=>v.id===site.value.id)})
+  }
+  return null
+})
 const canPlan = computed(() => ['building','poi','facility'].includes(props.object.type))
 const categories = { building: '校园建筑', facility: '校园服务', poi: '景点导览', road: '步行路网', junction: '步行路口', hotspot: '人员热区' }
 const roadEnd = id => props.explorer.getObjectInfo(props.explorer.idOf(props.campus.places[id] ? id : 'junction:' + id))
 watch(() => props.object.id, () => { around.value = false })
 </script>
 <template>
-  <SpatialPanel :title="site?.outside ? object.name+' · 校外示意' : object.name" :category="categories[object.type]"
+  <SpatialPanel :title="site?.outside ? object.name+' · 校外示意' : object.name" :category="card?'校园建筑':categories[object.type]"
     :back-label="parent ? '返回 ' + parent.name : '返回导览'" :locate="object.type !== 'device'"
     @close="emit('close')" @back="emit('back')" @locate="emit('locate')">
     <section class="guide-detail">
@@ -37,11 +46,15 @@ watch(() => props.object.id, () => { around.value = false })
         </button>
       </template>
       <template v-else>
-        <div v-if="object.type==='building'" class="postcard">
-          <svg viewBox="-125 -142 250 207" role="img" :aria-label="object.name+'空间插画'">
-            <PaperBuilding :block="object.building" :detailed="campus.key==='nanshan'"/>
+        <div v-if="object.type==='building'||card" class="postcard">
+          <svg v-if="card" :viewBox="card.viewBox" role="img" stroke-linejoin="round" stroke-linecap="round" :aria-label="object.name+'空间插画'">
+            <g v-for="(b,i) in card.parts" :key="i"><path v-for="(part,j) in b.paths" :key="j" v-bind="part"/></g>
+            <text v-if="card.sign" :x="card.sign[0]" :y="card.sign[1]" fill="#354647" font-size="3.5" text-anchor="middle">绍 兴 大 学</text>
           </svg>
-          <div><b>{{ object.building.type }} · {{ object.building.floors }} 层</b><p>{{ profile.tip }}</p></div>
+          <svg v-else viewBox="-125 -142 250 207" role="img" :aria-label="object.name+'空间插画'">
+            <PaperBuilding :block="object.building"/>
+          </svg>
+          <div><b>{{ card ? '南山校区 · '+site.category : object.building.type+' · '+object.building.floors+' 层' }}</b><p>{{ profile.tip }}</p></div>
         </div>
         <template v-else-if="!object.building">
           <div class="place-meta">

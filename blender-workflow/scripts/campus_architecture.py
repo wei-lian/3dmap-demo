@@ -210,10 +210,11 @@ def build_architecture(make):
     court(make('court'))
     gate(make('gate'))
     base=Path(__file__).resolve().parents[2]/'src/views/campus'
-    data=json.loads((base/'campuses.json').read_text(encoding='utf-8'))['nanshan']
+    sizes=json.loads((base/'kit-sizes.json').read_text(encoding='utf-8'))
     operations=json.loads((base/'operations.json').read_text(encoding='utf-8'))
-    for profile,(_,_,w,d) in zip(operations['profiles'],data['buildings'],strict=True):
+    for profile in operations['profiles']:
         kind, floors = profile['id'],profile['floors']
+        w,d = sizes[kind]
         m = make('shell_'+kind)
         h = floors*operations['floorHeight']
         elevations(m,w,d,h,kind,floors)

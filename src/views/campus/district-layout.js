@@ -1,3 +1,5 @@
+import { point } from './nanshan/buildings.js'
+
 // 两张地图共用的校外示意坐标。只给导览开放指定步行路段，不计入校园业务统计。
 const xs = [-2570,-2190,-1850,-1510,-1160,-805,-590,-330,-105,150,415,705,963,1240,1510,1715,2040,2310,2700,3090,3440,3810]
 const zs = [-2480,-2100,-1730,-1370,-1070,-705,-465,-266,-78,152,402,635,907,1160,1450,1710,1930,2280,2650,3020,3450]
@@ -19,21 +21,37 @@ function junction(x,z){
 
 const corners=zs.map(z=>xs.map(x=>junction(x,z)))
 export const corner=(x,z)=>corners[zs.indexOf(z)][xs.indexOf(x)]
-export const gateRoad=[[930,265],[987,275],[1072,282],[1142,254],blend(corner(1240,152),corner(1240,402),.38)]
+// 城南大道斜穿校园东北角，东接环路。文澜书院与主校区之间保留一条东西向道路。
+export const gateRoad=[
+  point(188,-66),point(204,-82),point(323,37),point(378,88),blend(corner(1240,152),corner(1240,402),.38)
+]
 export const streetside=[
-    gateRoad,
-    [[987,275],[1031,171],[1010,79],[947,10],[952,-61]],
-    [[-48,609],[22,729],[112,802],[257,818],[445,838],[650,852],[912,855],[1052,817],[1131,733],[1234,681],[1297,654]],
-    [[-89,159],[34,161],[76,91],[99,13],[148,-51]],
-    [[445,838],[439,930]],[[912,855],[1018,964]],
-    [[1142,254],[1166,346],[1240,398],[1272,409]],
-  ]
+  gateRoad,
+  [gateRoad[1],point(59,-227),blend(corner(415,-78),corner(705,-78),.881)],
+  [point(45,-213),point(59,-227)],
+  [point(-484,-120),point(-509,-120),point(-500,2),point(-518,78),point(-582,181),
+   point(-641,296),point(-683,365),point(-771,488),[63,589],corner(-105,635)],
+  [point(-509,-120),point(-510,-295)],
+  [point(378,88),point(357,251),point(282,467),point(201,702),point(91,923),corner(705,907)],
+  [point(-683,365),point(-657,400),point(-558,454),point(-394,541),point(-47,663),point(201,702)],
+  [point(258,-3),point(295,9)],
+  // 以下支路是校外配景。共有的路口同时供手绘、模型和行道树退界使用。
+  [point(-509,-120),[112,83],blend(corner(-105,-78),corner(-105,152),.55)],
+  [blend(corner(-105,-78),corner(150,-78),.86),[112,83],[102,253],[64,369],corner(-105,402)],
+  [point(-518,78),[102,253],blend(corner(-105,152),corner(-105,402),.35)],
+  [[63,589],[178,635],[304,700],[409,745],blend(corner(150,907),corner(415,907),.93)],
+  [gateRoad[1],[890,72],[924,38],blend(corner(705,-78),corner(963,-78),.89)],
+  [[890,72],[957,139],[1062,188],blend(corner(1240,152),corner(1240,402),.116)],
+  [point(357,251),[1102,389],corner(1240,402)],
+  [point(282,467),[1017,586],[1104,637],corner(1240,635)],
+  [point(201,702),[1035,748],blend(corner(1240,635),corner(1240,907),.354)],
+  [blend(gateRoad[3],gateRoad[4],.5),[1102,389],[1093,494],[1104,637],[1035,748]]
+]
 export const housingRows=[
-    [1087,18,.015,2,69,3],[1105,96,.04,2,70,4],[1113,174,-.03,2,67,3],
-    [788,7,.015,2,76,2],[835,73,.04,2,66,3],[58,234,.095,1,59,2],
-    [149,855,.067,4,61,2],[523,892,.04,5,72,2],[1087,880,-.03,3,67,3],
-    [1192,468,-.21,1,62,2],[1198,541,-.17,1,62,2],[1192,609,-.16,1,66,2]
-  ]
+  [1097,13,.015,2,61,3],[1104,81,.04,2,63,4],[1113,148,-.03,2,65,3],
+  [150,851,.067,4,61,2],[910,871,.04,4,67,2],
+  [1192,468,-.21,1,62,2],[1198,541,-.17,1,62,2],[1192,609,-.16,1,66,2]
+]
 
 const riverRow=zs.indexOf(1160)
 export const inBelt=(x,z)=>Math.hypot(x-570,z-420)<3050
@@ -125,15 +143,16 @@ function crosses(a,b,poly){
   })
 }
 
-function overlapsWater(site,poly){
-  function contains(outline,[x,z]){
-    let within=false
-    for(let i=0,j=outline.length-1;i<outline.length;j=i++){
-      const [a,b]=outline[i],[c,d]=outline[j]
-      if((b>z)!==(d>z)&&x<(c-a)*(z-b)/(d-b)+a)within=!within
-    }
-    return within
+export function contains(outline,[x,z]){
+  let within=false
+  for(let i=0,j=outline.length-1;i<outline.length;j=i++){
+    const [a,b]=outline[i],[c,d]=outline[j]
+    if((b>z)!==(d>z)&&x<(c-a)*(z-b)/(d-b)+a)within=!within
   }
+  return within
+}
+
+function overlapsWater(site,poly){
   if(contains(poly,site[0])||contains(site,poly[0]))return true
   return site.some((a,i)=>crosses(a,site[(i+1)%4],poly))
 }

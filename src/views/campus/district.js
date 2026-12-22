@@ -1,6 +1,8 @@
 import * as T from 'three'
 
-import { blend, distance, randomStream, gateRoad, approach, housingRows, inBelt, bank, townPlan } from './district-layout.js'
+import { blend, distance, randomStream, approach, housingRows, inBelt, bank, townPlan } from './district-layout.js'
+import { neighborhood } from './nanshan/neighborhood.js'
+import { streetModel, edgeFeatures } from './nanshan/street-model.js'
 import { avenuePlanting, homeFor, plotHouse } from './site-plan.js'
 const at = ([x,z],h) => [x,h,z]
 
@@ -127,14 +129,16 @@ function lampHalos(positions){
 }
 
 // 接驳街和校门广场使用与插画一致的街角和房屋基底。
-function campusEdge(campus,{land,streets,tree,houseAt,lamp,random}){
+function campusEdge(campus,{land,streets,tree,houseAt,lamp,random,water},edge){
+  const decorate=edge && streetModel(campus,streets)
   for(const route of approach(campus))for(let i=1;i<route.length;i++){
-    const a=route[i-1],b=route[i],len=distance(a,b),width=route===gateRoad?24:14
+    const a=route[i-1],b=route[i],len=distance(a,b),width=decorate ? decorate(route,i) : 14
     const nx=(a[1]-b[1])/len,nz=(b[0]-a[0])/len
-    const from=blend(a,b,-5/len),to=blend(b,a,-5/len)
-    streets.strip(from,to,.12,width+6,'#91a598')
-    streets.strip(from,to,.38,width,'#48596a')
-    if(route===gateRoad)streets.strip(a,b,.72,1.15,'#b2a57e')
+    if(!decorate){
+      const from=blend(a,b,-5/len),to=blend(b,a,-5/len)
+      streets.strip(from,to,.12,width+6,'#91a598')
+      streets.strip(from,to,.38,width,'#48596a')
+    }
     for(let t=13;t<len-6;t+=22){
       const [x,z]=blend(a,b,t/len)
       for(const side of [-1,1]){
@@ -144,7 +148,8 @@ function campusEdge(campus,{land,streets,tree,houseAt,lamp,random}){
       }
     }
   }
-  if(campus.key!=='nanshan')return
+  if(!edge)return
+  edgeFeatures({land,tree,houseAt,water},edge)
   for(const [x,z,slope,count,w,floors] of housingRows){
     const point=(u,v)=>[x+u-v*slope,z+u*slope+v]
     land.strip(point(-.5*w,0),point((count-.5)*w,0),-1.3,53,'#7e968d')
@@ -155,14 +160,9 @@ function campusEdge(campus,{land,streets,tree,houseAt,lamp,random}){
       tree(point(p+13,21),14)
     }
   }
-  // 校门外的小广场和有分隔带的停靠区，不添加车辆。
-  land.strip([983,329],[1107,329],-1.24,68,'#7b9198')
-  for(let i=0;i<13;i++)for(const z of [307,350]){
-    land.strip([993+i*9,z-8],[993+i*9,z+8],-.75,.95,'#bfd2cb')
-  }
-  for(let i=0;i<7;i++)tree([993+i*18,374],12+random()*8)
+  // 林带位于校外，入口与文澜书院之间留给真实校区地物。
   for(const [x,z,w,h,count] of [[80,57,116,78,42],[10,330,47,150,55],[1054,726,70,61,22],
-    [832,126,81,20,20],[257,777,133,17,25],[1190,752,88,67,47],[1090,390,65,25,16]]){
+    [957,76,48,24,20],[257,777,133,17,25],[1190,752,88,67,47],[1090,390,65,25,16]]){
     for(let n=0;n<count;n++){
       const a=random()*6.28,r=Math.sqrt(random())
       tree([x+w*r*Math.cos(a),z+h*r*Math.sin(a)],12+random()*15)
@@ -178,15 +178,16 @@ export function district(campus, kit){
   const water=surfaces(), lights=surfaces()
   const groves=[],halos=[],housing=[],avenueTrees=[]
   const plan=townPlan(campus)
+  const edge=campus.wings?neighborhood():null
   const green=['#497565','#527c65','#477264','#5b8167']
   const sidewalk='#7b959e', asphalt='#394f64'
-  function doorstep(item,row=false){
+  function doorstep(item,row=false,depth){
     const {x,z,angle,sx,sz,name}=item
     const dx=Math.sin(angle),dz=Math.cos(angle)
     const point=(s,t)=>[x+dz*s+dx*t,z-dx*s+dz*t]
     const y=row?-1.23:-1.04
-    const entrance={width:name==='shop'?54*sx:9,end:row?26.5:17*sz+7}
-    housing.push({...item,entrance})
+    const entrance={width:name==='shop'?54*sx:9,end:depth??(row?26.5:17*sz+7)}
+    housing.push(campus.wings?{...item,sy:item.sy*.42,tint:item.tint*.82,entrance}:{...item,entrance})
     // 墙脚压暗，沿街入口与外侧步道齐平。店铺铺装覆盖三间门面。
     if(row)land.strip(point(-29*sx,0),point(32*sx,0),y,33*sz,'#526968')
     land.strip(point(0,13*sz),point(0,entrance.end),y+.06,entrance.width,'#a0aba5')
@@ -195,7 +196,7 @@ export function district(campus, kit){
     const color=green[Math.floor(random()*green.length)]
     if(kit){
       // 校门到周边住宅的人行道保留树干，让近景能看到树冠下的街面。
-      const s=h/20
+      const s=h/20*(campus.wings ? .64 : 1)
       avenueTrees.push({name:'grove',x:p[0],y:-1.96,z:p[1],angle:avenueTrees.length*2.4,
         sx:s,sy:s,sz:s,tint:.85+(h%4)*.06})
     } else groves.push([p,h,color])
@@ -292,13 +293,15 @@ export function district(campus, kit){
   for(const {a,b,main,bridge} of plan.roads)avenue(a,b,main,bridge)
   for(const lot of plan.lots)block(lot)
   for(const i of plan.river)canal(i)
-  function houseAt(site,floors,pitched){
+  function houseAt(site,floors,pitched,orientation){
     if(!kit)return house(walls,roofs,site,floors,pitched,random)
     const center=(site[0][1]+site[2][1])/2
-    const facing=center>810||center<40?-1:1
-    doorstep({...homeFor(site,floors,pitched,facing,campus.name.charCodeAt(0)),y:-1.32},true)
+    const facing=orientation??(center>810||center<40?-1:1)
+    const item=homeFor(site,floors,pitched,facing,campus.name.charCodeAt(0))
+    if(orientation)item.sy*=.85
+    doorstep({...item,y:-1.32},true,orientation?distance(site[0],site[3])/2+5:undefined)
   }
-  campusEdge(campus,{land,streets,tree,houseAt,lamp,random})
+  campusEdge(campus,{land,streets,tree,houseAt,lamp,random,water},edge)
   // 人行绿带衔接滨河和沿街一侧的街坊，支路交叉口留空。
   for(const {a,b} of plan.roads){
       const mid=blend(a,b,.5)
@@ -325,7 +328,7 @@ export function district(campus, kit){
   const lamps=lights.mesh('街区夜灯',root,new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide}))
   const glow=lampHalos(halos)
   root.add(glow)
-  if(kit)kit.place(root,[...housing,...avenuePlanting(campus,plan.roads,housing,avenueTrees)],false)
+  if(kit)kit.place(root,[...housing,...avenuePlanting(campus,plan.roads,housing,avenueTrees,edge)],false)
   else{
     const trees=new T.InstancedMesh(new T.IcosahedronGeometry(1,0),new T.MeshLambertMaterial(),groves.length)
     const pose=new T.Object3D()

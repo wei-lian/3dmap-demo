@@ -72,7 +72,8 @@ for (const key of Object.keys(campusNames)) {
       ids.add(row.id); objects.push(row)
       if (row.type === 'facility') {
         assert.ok(campus.sites.some(site => site.id === row.site.id))
-        assert.ok(Object.values(itineraries).some(route => route.stops.includes(row.site.id)))
+        const tours = campus.tours ?? itineraries
+        assert.ok(tours[row.profile.tour].stops.includes(row.site.id))
       }
       if (row.type === 'road') {
         assert.ok(campus.edges.some(([a, b]) => a === row.ends[0] && b === row.ends[1]))

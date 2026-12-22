@@ -1,6 +1,7 @@
 <script setup>
 import { onMounted, ref, watch } from 'vue'
 import { bank, blend, distance, housingRows, randomStream, approach, waterfront } from './district-layout.js'
+import { drawNeighborhood } from './nanshan/paper-neighborhood.js'
 import { groundMatrix, project } from './paths.js'
 import { districtSprites, drawSprites, makeAtlas, spriteWindow } from './district-sprites.js'
 
@@ -90,8 +91,10 @@ for(const {a,b,main,bridge,crossing} of roads){
     tree([x+(a[1]-b[1])*s,z+(b[0]-a[0])*s],.54)
   }
 }
-for(const route of approach(campus))lanes.push(path(route))
+const neighborhood=nanshan?drawNeighborhood():null
+if(!nanshan)for(const route of approach(campus))lanes.push(path(route))
 if(nanshan){
+  for(const [x,z,h] of neighborhood.trees)tree([x,z],h*.019)
   for(const [x,z,slope,count,w,floors] of housingRows){
     for(let i=0;i<count;i++){
       house([x+w*i,z+slope*w*i],w*.82,floors,true)
@@ -226,6 +229,17 @@ onMounted(() => {
           <path :d="water[0]"/><path :d="water[0]" fill="url(#wave)" stroke="#bfead3" stroke-width="3"/>
           <ellipse v-for="(p,i) in parks" :key="i" :cx="p.x" :cy="p.z" :rx="p.w" :ry="p.h"/>
         </g>
+        <g v-if="neighborhood">
+          <path v-for="(p,i) in neighborhood.surfaces" :key="i" :d="p.d" :fill="p.ink"
+            :stroke="p.kind==='garden'||p.kind==='field'?'#8eac7b':p.ink" stroke-width=".62"/>
+          <path v-for="(c,i) in neighborhood.cars" :key="'c'+i" :d="c.d" stroke="#798887" stroke-width=".28" :fill="c.paint"/>
+          <g v-for="r in neighborhood.roads" :key="r.width" fill="none">
+            <path :d="r.d" :stroke-width="r.width+5" stroke="#c4bda3"/>
+            <path :d="r.d" :stroke-width="r.width+3" stroke="#f7edce"/>
+            <path :d="r.d" :stroke-width="r.width" stroke="#c5c1ac"/>
+            <path :d="r.d" :stroke-width="r.width>20?1.5:.92" stroke="#fff5dc" stroke-dasharray="7 8"/>
+          </g>
+        </g>
         <g fill="none">
           <path :d="alleys.join('')" stroke="#f5eacd" stroke-width="7"/>
           <path :d="riverWalk.join('')" stroke="#97896b" stroke-width="16"/>
@@ -243,6 +257,14 @@ onMounted(() => {
           <path :d="bridge" stroke="#f9da9e" stroke-width="33"/>
           <path :d="bridge" stroke="#b18b6d" stroke-width="25"/>
           <path :d="bridge" stroke="#ffedc8" stroke-width="23" stroke-linecap="butt" stroke-dasharray="7 1.5"/>
+        </g>
+      </g>
+      <g v-if="neighborhood" stroke="#62786d" stroke-width=".65">
+        <g v-for="(b,i) in neighborhood.rows" :key="i">
+          <path :d="b.wall" fill="#f0d9b6"/>
+          <path :d="b.windows" stroke="#6f9393" stroke-width="1.7" stroke-dasharray="1.74 1.82" fill="none"/>
+          <path :d="b.roof" :fill="b.color"/>
+          <path :d="b.ridge" stroke="#c1cac1" stroke-width="1.45" fill="none"/>
         </g>
       </g>
       <g class="bridge-rails">

@@ -129,7 +129,7 @@ def setup(scene):
     scene.frame_end = 24
 
 
-def sample_scene(place, decor):
+def sample_scene(place, decor, data):
     for i, name in enumerate(('courtyard', 'shop', 'residence', 'tower')):
         place(name, ((i-1.5)*74, 0, -36))
     for i, name in enumerate(('cedar','camphor','ginkgo','grove')):
@@ -139,8 +139,16 @@ def sample_scene(place, decor):
     pavement = Part('Sample paving')
     pavement.box((0,-.3,-10),(320,.6,144),'#889497')
     pavement.box((0,-.32,45),(320,.66,28),'#485567')
+    pavement.box((792,data['turf']-.5,190),(475,1,392),'#98aa7d')
     decor(pavement)
+    for name in ('hall','lab','class','east'):
+        x,z=data['centers'][name]
+        place('shell_'+name,(x,0,z))
+    for name in ('pavilions','academic'):
+        place(name,(0,0,0))
     return [
+        ('Gate', (941,69,26), (786,13.8,175), 111),
+        ('Laboratory', (893,64,484), (824,21,258), 126),
         ('Street', (154,114,245), (0,24,-22), 356),
         ('Courtyard', (-130,146,-300), (0,27,-20), 367),
         ('Avenue', (32,27,79), (0,8,11), 104),
@@ -184,8 +192,8 @@ def students(place, origins, poses=None):
 
 
 def render_previews(root, run, source, kit, names, views, sample):
-    expected = (['Street','Courtyard','Avenue','Students','StudentsBack'] if sample else
-                ['Campus','Clock','Sports','Reverse','Promenade','Street'])
+    expected = (['Gate','Laboratory','Street','Courtyard','Avenue','Students','StudentsBack'] if sample else
+                ['Campus','Gate','Sports','Reverse','Promenade','Street'])
     if views != expected:
         raise ValueError('Unexpected preview camera list')
     start = time.perf_counter()
@@ -249,9 +257,9 @@ def main():
     data = root.parent/'src/views/campus'
     inputs = [Path(bpy.app.binary_path), root/'config.json', root/'assets/dependencies.json',
               *sorted((root/'scripts').glob('*.py'))]
-    if not sample:
-        inputs.extend([data/'operations.json', data/'campuses.json', root/'scripts/campus_plan.mjs'])
-    plan = b'' if sample else (run/'plan.json').read_bytes()
+    inputs.extend([data/'operations.json', data/'campuses.json', data/'kit-sizes.json',
+                   root/'scripts/campus_plan.mjs'])
+    plan = (run/'plan.json').read_bytes()
     sig = hashlib.sha256(signature(inputs).encode() + plan).hexdigest()
     try:
         previous = json.loads(index.read_text(encoding='utf-8'))
@@ -267,6 +275,11 @@ def main():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
     setup(scene)
+    site = json.loads(plan)
+    scene.unit_settings.scale_length = 1/site['unit']
+    light=bpy.data.objects['West sun']
+    light.location=xyz((5,8,-3))
+    look_at(light,(0,0,0))
     groups, originals, used = {}, {}, set()
 
     def group(name):
@@ -300,10 +313,10 @@ def main():
     build(build_people, 'Students')
     build(build_homes, 'Neighborhood')
     build(build_planting, 'Landscape')
+    from nanshan_architecture import whole_campus
+    build(lambda make: whole_campus(make,site,sample), 'Architecture')
     if not sample:
-        from campus_architecture import build_architecture
         from campus_lod import build_lods
-        build(build_architecture, 'Architecture')
         build(build_lods, 'Web LOD')
     for ob in originals.values():
         ob.select_set(True)
@@ -337,11 +350,11 @@ def main():
         return make_object(part, group('Site'))
 
     if sample:
-        views = sample_scene(place, decor)
+        views = sample_scene(place, decor, site)
         students(place, [(0,.03,35),(0,.03,41),(0,.03,47)])
     else:
         from campus_site import assemble
-        views = assemble(place, decor, students, json.loads((run/'plan.json').read_text(encoding='utf-8')))
+        views = assemble(place, decor, students, site)
     unused = {name for name in originals if name not in used and not name.endswith('_far')}
     if unused:
         raise RuntimeError('Unplaced kit assets: ' + str(unused))

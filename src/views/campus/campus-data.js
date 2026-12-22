@@ -1,6 +1,8 @@
 import descriptions from './campuses.json' with {type:'json'}
 import operations from './operations.json' with {type:'json'}
 import atlas from './guide-data.json' with {type:'json'}
+import kitSizes from './kit-sizes.json' with {type:'json'}
+import { nanshanLayout } from './nanshan/layout.js'
 
 export const campusNames=Object.fromEntries(Object.entries(descriptions).map(([key,c])=>[key,c.name]))
 export const {hourly,floorHeight}=operations
@@ -61,25 +63,41 @@ export function reading(d,tick) {
 export function getCampus(input){
   const key=Object.hasOwn(descriptions,input)?input:'nanshan'
   const data=descriptions[key]
-  const layout=data.nodes?data:{...data,...sketch(key)}
+  const layout=key==='nanshan'?{...data,...nanshanLayout()}:data.nodes?data:{...data,...sketch(key)}
   const sites=atlas.points.map(([id,category,style,intro],i)=>{
-    const [x,z]=layout.nodes[id],name=layout.names[i]
-    return {id,name,category,style,x,z,story:name+' · '+intro}
+    const [x,z]=layout.nodes[id],name=layout.details?.[id][0]??layout.names[i]
+    const group=layout.wings && ['hall','east','west'].includes(id)?'教学':category
+    return {id,name,category:group,style,x,z,story:layout.details?.[id][1]??name+' · '+intro}
   })
+  for (const [id,name,category,story,tour,number,alias] of layout.additions??[]) {
+    const [x,z]=layout.nodes[id]
+    const wing=number && layout.wings.find(v=>v.id===id&&v.kind!=='annex')
+    sites.push({id,name,category,x,z,story,wing,number,alias,profile:{hours:'以现场公告为准',stay:'5 分钟',tip:story,tour}})
+  }
   const places=Object.fromEntries(sites.map(p=>[p.id,p]))
   const buildings=operations.profiles.map((profile,i)=>block(profile,places[profile.id],layout.buildings[i],key,Object.keys(descriptions).indexOf(key)))
+  // 真实楼壳与模拟剖面分别定标。保留业务主键、设备分层和楼层切换。
+  if (layout.wings) for (const b of buildings) {
+    const [w,d]=kitSizes[b.id]
+    if(['hall','west'].includes(b.id))b.type='公共教学'
+    b.section={w,d,height:b.height}
+    b.wings=layout.wings.filter(v=>v.id===b.id)
+    b.height=Math.max(...b.wings.map(v=>v.h+v.base))
+  }
   const edges=layout.ways.flatMap(way=>{
     const ids=way.split(' ')
     return ids.slice(1).map((b,i)=>[ids[i],b])
   })
   const campus={...layout,key,places,sites,buildings,edges,extras:layout.extras||[]}
+  if(layout.wings)campus.tours={...itineraries,
+    service:{name:'生活服务',stops:['gate','sports','apt7','food','apt12','gate']}}
   validateCampus(campus)
   campus.streets=edges.map(pair=>pair.map(id=>campus.nodes[id]))
   return campus
 }
 
 // 空间和业务标识必须可关联。错误数据在创建模型之前拦截。
-export function validateCampus({sites,buildings,nodes,edges}) {
+export function validateCampus({sites,buildings,nodes,edges,tours=itineraries}) {
   const ids=new Set()
   for(const p of sites) {
     if (!p.id || !p.name || ids.has(p.id) || !nodes[p.id]) throw Error('地点数据无效：'+p.id)
@@ -95,7 +113,7 @@ export function validateCampus({sites,buildings,nodes,edges}) {
   for(let i=0;i<edges.length;i++)for(const [a,b] of edges){
     if(connected.has(a)||connected.has(b)){connected.add(a);connected.add(b)}
   }
-  for(const id of [...ids,...Object.values(itineraries).flatMap(i=>i.stops)])if(!connected.has(id)||!ids.has(id))throw Error('站点无法到达：'+id)
+  for(const id of [...ids,...Object.values(tours).flatMap(i=>i.stops)])if(!connected.has(id)||!ids.has(id))throw Error('站点无法到达：'+id)
   const unique=new Set()
   for(const b of buildings){
     if(!ids.has(b.id)||unique.has(b.id)||b.levels.length!==b.floors||!(b.w>0&&b.d>0&&b.x>=b.w/2&&b.x+b.w/2<=1200&&b.center>=b.d/2&&b.center+b.d/2<=820))throw Error('建筑数据无效：'+b.id)

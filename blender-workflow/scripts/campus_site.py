@@ -23,10 +23,13 @@ def assemble(place, decor, students, data):
 
     base = Part('Nanshan ground')
     base.box((570,-5.25,420),(4400,6.5,3900),'#688880')
+    turf=data.get('turf',0)
     base.prism([(x,-2.02,z) for x,z in data['boundary']],
-               [(x,0,z) for x,z in data['boundary']],'#66946b')
+               [(x,turf,z) for x,z in data['boundary']],'#91ae75')
     for lake in data['water']:
-        base.face([(x,.52,z) for x,z in reversed(lake)],'#3598ad')
+        if sum(a[0]*b[1]-b[0]*a[1] for a,b in zip(lake,lake[1:]+lake[:1]))>0:
+            lake=lake[::-1]
+        base.face([(x,turf+.03,z) for x,z in lake],'#469b98')
     decor(base)
     for i,hill in enumerate(data['hills']):
         hillside=Part('Hillside '+str(i+1))
@@ -46,9 +49,10 @@ def assemble(place, decor, students, data):
         surface=elevation+.175
         strip(roads,(x+u)*.5,(surface-.01)/2,(z+v)*.5,hypot(x-u,z-v)+.65*width,width,
               -atan2(v-z,u-x),tint,surface+.01)
-    for a,b in data['streets']:
-        path(a,b,1,data['roadWidth']+9,'#abb8b8')
-        path(a,b,data['roadSurface']-.175,data['roadWidth'],'#49576a')
+    for i,(a,b) in enumerate(data['streets']):
+        width=data['roadInfo'][i]['width'] if 'roadInfo' in data else data['roadWidth']
+        path(a,b,1.415,width+(.8 if width<4 else 3.3),'#c9c7bc')
+        path(a,b,data['roadSurface']-.175,width,'#c3b39d' if width<4 else '#717980')
     decor(roads)
     for layer in data['surroundings']:
         outside=Part(layer['name'])
@@ -93,13 +97,14 @@ def assemble(place, decor, students, data):
     fx,fz=cos(walker['angle']),-sin(walker['angle'])
     ox,_,oz=data['portraitOut']
     aim=(x,y+4.18*walker['scale'],z)
-    front=(x+fx*38-ox*7,y+15.3,z+fz*38-oz*7)
-    rear=(x-fx*38-ox*7,y+13.1,z-fz*38-oz*7)
+    s=walker['scale']
+    front=(x+(fx*38-ox*7)*s,y+15.3*s,z+(fz*38-oz*7)*s)
+    rear=(x-(fx*38+ox*7)*s,y+13.1*s,z-(fz*38+oz*7)*s)
     return [
-        ('Campus', (1425,1190,1520), (561,27,452), 1190),
-        ('Clock', (896,196,821), (688,60,387), 362),
-        ('Sports', (1014,571,907), (750,2,558), 386),
-        ('Reverse', (213,637,-490), (612,37,423), 1140),
-        ('Promenade', rear, aim, 31),
-        ('Street', front, aim, 29),
+        ('Campus', (382,918,1552), (629,8,399), 1002),
+        ('Gate', (944,72,24), (786,13.8,175), 124),
+        ('Sports', (520,186,526), (793,9,349), 277),
+        ('Reverse', (1424,713,-490), (632,14,376), 1050),
+        ('Promenade', rear, aim, 31*s),
+        ('Street', front, aim, 29*s),
     ]

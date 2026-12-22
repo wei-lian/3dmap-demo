@@ -1,14 +1,16 @@
-import { approach, distance, gateRoad, randomStream } from './district-layout.js'
+import { streetWidth } from './nanshan/neighborhood.js'
+import { approach, blend, contains, distance, randomStream } from './district-layout.js'
 import { roadWidth } from './campus-data.js'
+import { siteClearance, siteGroups } from './nanshan/grounds.js'
 
 export const treeHeight = { camphor: 24, ginkgo: 23, cedar: 26, grove: 20 }
 export const roadSurface = 1.725
 
 // 道路局部坐标同时用于铺装与行走。正横向指向道路左侧。
-function streetAxes(streets) {
+function streetAxes(streets, widths) {
   return streets.map(([[x,z],[u,v]],index)=>{
     const length=Math.hypot(u-x,v-z), dx=(u-x)/length, dz=(v-z)/length
-    return {x,z,index,length,dx,dz,angle:-Math.atan2(dz,dx),
+    return {x,z,index,length,dx,dz,width:widths?.[index]?.width??roadWidth,angle:-Math.atan2(dz,dx),
       point:(s,t)=>[x+dx*s-dz*t,z+dz*s+dx*t]}
   }).filter(road=>road.length>0)
 }
@@ -39,9 +41,9 @@ function sidewalkSections(road,streets,side) {
   if(step<=0)return sections
   for(let k=0;k<pieces;k++){
     const s=11.5+(k+.5)*step
-    if(onOtherRoad(streets,road,...road.point(s,side*(roadWidth/2+2)),2.2))continue
+    if(onOtherRoad(streets,road,...road.point(s,side*(road.width/2+2)),2.2))continue
     // 整块铺装都要避开交叉道路，斜交时仅检查中心会留下越界的路面。
-    const offset=side*(roadWidth/2+2.15)
+    const offset=side*(road.width/2+2.15)
     const a=road.point(s-step/2,offset),b=road.point(s+step/2,offset)
     if(streets.some(other=>other!==road&&segmentDistance2(a,b,
       [other.x,other.z],other.point(other.length,0))<(roadWidth/2+2.3)**2))continue
@@ -51,8 +53,8 @@ function sidewalkSections(road,streets,side) {
 }
 
 // 只使用实际铺装的连续段，并在家具周围留出人物和转身空间。
-export function sidewalkWalkways(streets,props=[]) {
-  const axes=streetAxes(streets), walks=[]
+export function sidewalkWalkways(streets,props=[],widths) {
+  const axes=streetAxes(streets,widths), walks=[]
   for(const road of axes)for(const side of [-1,1]){
     const sections=sidewalkSections(road,axes,side), runs=[]
     for(const section of sections){
@@ -62,7 +64,7 @@ export function sidewalkWalkways(streets,props=[]) {
         last.k=section.k
       }else runs.push({start:section.s-section.step/2+.085,end:section.s+section.step/2-.085,k:section.k})
     }
-    const offset=side*(roadWidth/2+2.15)
+    const offset=side*(road.width/2+2.15)
     const blocked=props.flatMap(p=>{
       const dx=p.x-road.x,dz=p.z-road.z
       const s=dx*road.dx+dz*road.dz, t=-dx*road.dz+dz*road.dx
@@ -95,7 +97,8 @@ export function gateBounds(campus) {
 // 树根略埋入斜坡，树高按树种的真实网格尺寸折算。
 export function treePlacement(tree) {
   const s = tree.h / treeHeight[tree.name]
-  return { ...tree, y: tree.y-.45, sx:s, sy:s, sz:s }
+  const width=s*(tree.spread??1)
+  return { ...tree, y: tree.y-.45, sx:width, sy:s, sz:width }
 }
 
 // 配楼依旧以底图原占地为准。运动场上的九个球场复用同一个模型。
@@ -107,6 +110,7 @@ export function extraBuildings(campus) {
 }
 
 export function outdoorFacilities(campus) {
+  if (campus.wings) return siteGroups.map(name=>({name,x:0,y:0,z:0}))
   const [x,z,w,d]=campus.track
   const [gx,gz]=campus.nodes.gate
   const facilities=[{name:'track',x,y:0,z,sx:w/131,sz:d/168},
@@ -158,7 +162,7 @@ export function plotHouse(lot, plot, seed) {
 
 // 街坊、公园和接驳路分别播种，统一检查树干与其他地物的退界。
 // 将路段、斜地块和房屋都表示为有方向的矩形，按 128 单位网格查找邻近物。
-export function avenuePlanting(campus, roads, houses, candidates) {
+export function avenuePlanting(campus, roads, houses, candidates, edge) {
   const grid = new Map()
   const cell = n => Math.floor(n/128)
   const key = (i,j) => i*1024+j
@@ -178,7 +182,11 @@ export function avenuePlanting(campus, roads, houses, candidates) {
   for (const {a,b,main} of roads) street(a,b,main?31:18)
   for (const [a,b] of campus.streets) street(a,b,roadWidth+9)
   for (const route of approach(campus)) {
-    for(let i=1;i<route.length;i++)street(route[i-1],route[i],route===gateRoad?24:14)
+    for(let i=1;i<route.length;i++)street(route[i-1],route[i],edge?Math.max(14,streetWidth(route,i)):14)
+  }
+  for(const lot of edge?.lots??[])reserve(lot.x,lot.z,lot.w/2+1.4,lot.d/2+1.4,-lot.angle*Math.PI/180)
+  for(const {site,kind} of edge?.surfaces??[]){
+    if(kind==='stream'||kind==='path')street(blend(site[0],site[3],.5),blend(site[1],site[2],.5),distance(site[0],site[3]))
   }
   for (const h of houses) {
     reserve(h.x,h.z,33*h.sx+1.6,19*h.sz+1.6,h.angle)
@@ -189,6 +197,7 @@ export function avenuePlanting(campus, roads, houses, candidates) {
   if(campus.courts)bounds.push(campus.courts)
   for(const [x,z,w,d] of bounds)reserve(x,z,w/2+1.6,d/2+1.6)
   return candidates.filter(({x,z})=>{
+    if(edge&&contains(campus.boundary,[x,z]))return false
     const nearby=grid.get(key(cell(x),cell(z))) || []
     for(const m of nearby) {
       const dx=x-m.x, dz=z-m.z
@@ -205,14 +214,20 @@ export function streetscape(campus) {
   const bounds = [...campus.extras, campus.track, gateBounds(campus),
     ...campus.buildings.map(b => [b.x, b.center + 7, b.w + 8, b.d + 27])]
   if (campus.courts) bounds.push(campus.courts)
-  const streets=streetAxes(campus.streets)
+  const streets=streetAxes(campus.streets,campus.roadInfo)
+  const outside=campus.wings && siteClearance(campus)
+  // 门前两车道及中央绿带由同一组弧廊坐标生成，避免通用分段路缘覆盖车道。
+  const hasSidewalk=road=>!outside || (road.width>=4 && campus.roadInfo[road.index].name!=='南山校门')
   function clear(x, z, radius, current) {
+    if (outside && outside(x,z)<radius) return false
     return !bounds.some(([u,v,w,d]) => Math.abs(x-u)<w*.5+radius && Math.abs(z-v)<d*.5+radius) &&
       !onOtherRoad(streets,current,x,z,radius+.6) &&
       !props.some(p => (x-p.x)**2 + (z-p.z)**2 < (radius + p.radius + 2)**2)
   }
-  const trim = roadWidth/2
   for (const road of streets) {
+    const trim=road.width/2, ratio=road.width/roadWidth
+    const propScale=outside ? .29 : 1
+    if (!hasSidewalk(road)) continue
     const roadIndex=road.index
     const {length, angle, point} = road
     const mark = (along, offset, y, w, h, d, color) => {
@@ -238,34 +253,35 @@ export function streetscape(campus) {
         // 铺装向下嵌入路基，路口侧面也有实体支撑。
         mark(s,side*(trim+2.15),1.39,step-.17,.96,4.45,'#a5b0ae')
         mark(s,side*(trim+.18),1.85,step-.08,.58,.73,'#d3d5c8')
-        paint(s,side*(trim-.9),step,.31,'#b4c8c7')
+        paint(s,side*(trim-.9*ratio),step,.31*ratio,'#b4c8c7')
       }
       if (length > 75) {
         const at = side===1 ? 16 : length-16
         if (!onOtherRoad(streets,road,...point(at,0),2)) {
-          for (let j=-3;j<=3;j++) paint(at,j*2.41,5.43,1.18,'#e8eadc')
-          paint(at+side*4.8,side*4.41,.69,7.23,'#dee2d3')
+          for (let j=-3;j<=3;j++) paint(at,j*2.41*ratio,5.43*Math.sqrt(ratio),1.18*ratio,'#e8eadc')
+          paint(at+side*4.8*ratio,side*4.41*ratio,.69*ratio,7.23*ratio,'#dee2d3')
         }
       }
       const yaw = angle + (side>0 ? Math.PI : 0)
       for (let s = side===1 ? 26 : 61; s<length-15; s+=76) {
-        const [x,z] = point(s,side*12.66)
+        const [x,z] = point(s,side*(trim+3.16))
         if (!supported(s,1.2) || !clear(x,z,1.2,road)) continue
-        props.push({name:'lantern',x,y:1.85,z,angle:yaw,radius:1.2})
-        lamps.push(point(s,side*8.12))
+        props.push({name:'lantern',x,y:outside?1.85+.012*(roadIndex%11):1.85,z,angle:yaw,radius:1.2,sx:propScale,sy:propScale,sz:propScale})
+        lamps.push(point(s,side*(trim-1.38*ratio)))
       }
       if (length>80) {
         const start = length * (side===1 ? .43 : .58)
-        for (const [name, ds, radius] of [['bench',0,5.7],['bin',9.8,2.4],['planter',-11.6,4.2]]) {
-          const [x,z] = point(start+ds,side*12.31)
+        for (const [name, delta, r] of [['bench',0,5.7],['bin',9.8,2.4],['planter',-11.6,4.2]]) {
+          const ds=delta*Math.sqrt(propScale),radius=r*propScale
+          const [x,z] = point(start+ds,side*(trim+2.81))
           if (!supported(start+ds,radius) || !clear(x,z,radius,road)) continue
-          props.push({name,x,y:1.86,z,angle:yaw,radius})
+          props.push({name,x,y:outside?1.86+.012*(roadIndex%11):1.86,z,angle:yaw,radius,sx:propScale,sy:propScale,sz:propScale})
         }
       }
     }
     for (let s=28; s<length-23; s+=14) {
-      if (!onOtherRoad(streets,road,...point(s,0),0)) paint(s,0,6.4,.5,'#edd18b')
+      if (!onOtherRoad(streets,road,...point(s,0),0)) paint(s,0,6.4*Math.sqrt(ratio),.5*ratio,'#edd18b')
     }
   }
-  return {props,strips,lamps,walkways:sidewalkWalkways(campus.streets,props)}
+  return {props,strips,lamps,walkways:sidewalkWalkways(campus.streets,props,campus.roadInfo).filter(hasSidewalk)}
 }

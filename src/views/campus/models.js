@@ -57,14 +57,15 @@ export function model(b,parent,kit){
   const root=new T.Group(), shell=new T.Group(), interior=new T.Group(), machines=[], decks=[]
   parent.add(root);root.add(shell,interior);root.position.set(b.x,0,b.center)
   const accent=new T.MeshBasicMaterial({color:'#59cbff'})
-  const {wall,top}=kit?kit.building(shell,b,accent):fallbackShell(b,shell,accent)
+  const {wall,top}=kit?kit.building(shell,b,accent):b.wings?siteShell(b,shell,accent):fallbackShell(b,shell,accent)
+  const section=b.section?{...b,...b.section}:b
   for(let i=0;i<b.floors;i++) {
     const deck=new T.Group(),inside=batch(deck,true)
     decks.push(deck);interior.add(deck)
-    furnishFloor(inside,b,i+1)
+    furnishFloor(inside,section,i+1)
     for(const dev of b.levels[i].devices){
       const unit=new T.Group(),parts=batch(unit,true)
-      unit.position.set(dev.x,0,dev.z)
+      unit.position.set(dev.x*(section.w/b.w),0,dev.z*(section.d/b.d))
       unit.userData.height=buildEquipment(parts,dev,statuses[dev.state])
       deck.add(unit)
       parts.finish()
@@ -72,7 +73,29 @@ export function model(b,parent,kit){
     }
     inside.finish()
   }
-  return {b,root,shell,interior,accent,machines,decks,wall,top}
+  return {b,section,root,shell,interior,accent,machines,decks,wall,top}
+}
+
+// 模型请求失败时仍按真实翼楼拼装，保留架空门廊、连廊和逐层窗带。
+function simpleWings(target,wings,x=0,z=0) {
+  for (const v of wings){
+    const a=-v.angle*Math.PI/180, h=1.43+v.base
+    const box=(y,w,t,d,color)=>target.box(v.x-x,y,v.z-z,w,t,d,color,false,a)
+    box(h+v.h/2,v.w,v.h,v.d,'#e9e7de')
+    if(v.kind!=='portal')for(let i=0;i<v.floors;i++)
+      box(h+v.h*(i+.56)/v.floors,v.w*.94,v.h/v.floors*.5,v.d+.16,'#668798')
+    box(h+v.h+.14,v.w+.32,.36,v.d+.24,'#63707a')
+    if(v.kind==='portal')target.round(v.x-x,h/2,v.z-z,.8,h,.8,'#e5e5de')
+  }
+}
+function siteShell(b,shell,accent) {
+  const facade=batch(shell)
+  simpleWings(facade,b.wings,b.x,b.center)
+  facade.finish()
+  const strip=new T.Mesh(new T.BoxGeometry(b.w*.73,.45,.4),accent)
+  strip.position.set(0,b.height+1.8,b.d/2)
+  shell.add(strip)
+  return {top:b.height+2}
 }
 
 // 外部模型无法获取时保留原来的基础外壳及完整业务能力。
@@ -163,8 +186,9 @@ export function landscape(scene,campus,kit){
   const ground=batch(scene),build=batch(context),street=batch(roads),pipe=batch(pipes)
   ground.box(600,-5,410,13800,6,13800,'#456c62')
   const grass=groundCover(),water=campus.water.length?groundCover(true):null
-  surface(scene,campus.boundary,0,'#619777',grass)
-  for(const shape of riverBanks(campus))surface(scene,shape,.52,'#24aec3',water)
+  const real=!!campus.wings
+  surface(scene,campus.boundary,campus.turf||0,real?'#92b37a':'#619777',grass)
+  for(const shape of riverBanks(campus))surface(scene,shape,real?1.46:.52,real?'#4d9d98':'#24aec3',water)
   // 配楼低于主楼，按进深区分瓦顶小楼和带机房的平顶楼。
   if (kit) kit.place(context,extraBuildings(campus))
   else for(const [x,z,w,d] of campus.extras){
@@ -202,14 +226,20 @@ export function landscape(scene,campus,kit){
     if(h===0)street.paint(x,y,z,w,d,color,angle)
     else street.box(x,y,z,w,h,d,color,false,angle)
   }
-  for(const [[x,z],[u,v]] of campus.streets){
+  for(const [index,[[x,z],[u,v]]] of campus.streets.entries()){
     const len=Math.hypot(u-x,v-z),angle=-Math.atan2(v-z,u-x)
     const cos=(u-x)/len,sin=(v-z)/len
     const strip=(batch,y,w,c,lit=false)=>batch.box((x+u)/2,y,(z+v)/2,len+w*.65,.35,w,c,lit,angle)
     const bed=(top,w,c)=>street.box((x+u)/2,(top-.01)/2,(z+v)/2,len+w*.65,top+.01,w,c,false,angle)
-    bed(1.175,roadWidth+9,'#a4babe');bed(roadSurface,roadWidth,'#435065')
+    if (real) {
+      const w=campus.roadInfo[index].width
+      bed(1.59,w+(w<4 ? .8 : 3.3),'#c9c7bc')
+      bed(roadSurface-.00036*(index%23),w,w<4?'#c3b39d':'#717980')
+    } else {
+      bed(1.175,roadWidth+9,'#a4babe');bed(roadSurface,roadWidth,'#435065')
+    }
     strip(pipe,2.2,.92,'#45e7ff',true)
-    if(kit)continue
+    if(kit||real)continue
     for(let i=24;i<len-12;i+=48){
       const a=x+cos*i,b=z+sin*i
       if(i%144===24)street.box(a,1.92,b,5,.16,.55,'#ffdc8c',true,angle)
@@ -229,8 +259,15 @@ export function landscape(scene,campus,kit){
   }
   if (kit) {
     const facilities=outdoorFacilities(campus)
-    kit.place(context,facilities.filter(p=>p.name==='gate'))
-    kit.place(scene,facilities.filter(p=>p.name!=='gate'))
+    const structure=p=>real ? !['grounds','track'].includes(p.name) : p.name==='gate'
+    kit.place(context,facilities.filter(structure))
+    kit.place(scene,facilities.filter(p=>!structure(p)))
+  } else if(real) {
+    simpleWings(build,campus.wings.filter(v=>!campus.buildings.some(b=>b.id===v.id)))
+    const [x,z,w,d]=campus.track
+    ground.round(x,1.53,z,w,.22,d,'#c76b52')
+    ground.round(x,1.67,z,w-14,.1,d-14,'#7db768')
+    for (const court of campus.pitches) ground.box(court.x,1.7,court.z,court.w,.4,court.d,'#629682')
   } else legacyField(ground,build,campus)
   ground.finish();street.finish();pipe.finish();build.finish()
   return {roads,pipes,context,lamps:paving.lamps,walkways:paving.walkways}

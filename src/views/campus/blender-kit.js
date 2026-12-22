@@ -1,18 +1,20 @@
 import * as T from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
-import descriptions from './campuses.json' with { type: 'json' }
+import kitSizes from './kit-sizes.json' with { type: 'json' }
 import operations from './operations.json' with { type: 'json' }
 import { treeHeight, treePlacement } from './site-plan.js'
+import { campusFinishes } from './nanshan/finishes.js'
 
-const reference = new Map(operations.profiles.map(({id}, i)=>[id, descriptions.nanshan.buildings[i]]))
+const reference = new Map(operations.profiles.map(({id})=>[id, kitSizes[id]]))
 const joints = ['pelvis','torso','head', ...['L','R'].flatMap(side =>
   ['arm','forearm','thigh','shin','shoe'].map(key=>key+side))]
 
+export const nanshanKitUrl = new URL('./assets/nanshan-site.glb', import.meta.url)
 export const campusKitUrl = new URL('./assets/nanshan.glb', import.meta.url)
 
 // 只在进入三维地图时加载。其它校区沿用八种原型，按各自地块调整宽深。
-export async function loadCampusKit(signal) {
-  const response = await fetch(campusKitUrl, {signal})
+export async function loadCampusKit(signal, key) {
+  const response = await fetch(key==='nanshan'?nanshanKitUrl:campusKitUrl, {signal})
   if (!response.ok) throw Error('校园模型请求失败 ' + response.status)
   const buffer = await response.arrayBuffer()
   signal.throwIfAborted()
@@ -41,8 +43,9 @@ export async function parseCampusKit(bytes) {
     assets.set(obj.userData.asset, parts)
   }
   for (const mat of originals) mat.dispose()
+  const nanshan=assets.has('sports_center')
   const required = [
-    ...Array.from(reference.keys(), id=>'shell_'+id), 'track','court','gate','courtyard','residence','shop','tower',
+    ...Array.from(reference.keys(), id=>'shell_'+id), 'track',...(nanshan?['sports_center','academic','residential','pavilions','grounds']:['court','gate']),'courtyard','residence','shop','tower',
     'bench','lantern','bin','planter','camphor','ginkgo','cedar','grove',
     ...[0,1,2].flatMap(i => joints.map(id=>'student'+i+'_'+id))
   ]
@@ -51,6 +54,7 @@ export async function parseCampusKit(bytes) {
     for (const geometry of geometries) geometry.dispose()
     throw Error('校园模型部件或材质不完整')
   }
+  const finishes=nanshan ? campusFinishes(assets) : null
   const stone = new T.MeshLambertMaterial({vertexColors:true})
   const fabric = stone.clone()
   const glass = new T.MeshLambertMaterial({vertexColors:true})
@@ -63,14 +67,15 @@ export async function parseCampusKit(bytes) {
     previousDay = day
     fabric.color.setScalar(day ? 1 : 1.45)
     light.color.set(day ? '#849eae' : '#fff7e6')
+    if(nanshan && !day) light.color.setRGB(2.75,1.86,1.05)
     glass.color.set(day ? '#f0faff' : '#a4c3db')
   }
   daylight(false)
 
   // 单独保留楼顶状态材质，不让状态色覆盖砖面、玻璃及窗光。
   function building(parent, b, accent) {
-    const [, , width, depth] = reference.get(b.id)
-    const wall = stone.clone()
+    const [width, depth] = reference.get(b.id)
+    const wall = (finishes?.masonry ?? stone).clone()
     owned.add(wall)
     owned.add(accent)
     let top = 0
@@ -78,7 +83,7 @@ export async function parseCampusKit(bytes) {
       const material = role === 'accent' ? accent : role === 'stone' ? wall : colors[role]
       const mesh = new T.Mesh(geometry,material)
       mesh.userData.kit = true
-      mesh.scale.set(b.w/width,1,b.d/depth)
+      if (!nanshan) mesh.scale.set(b.w/width,1,b.d/depth)
       mesh.name = b.name + ' · ' + role
       mesh.castShadow = mesh.receiveShadow = role === 'stone'
       parent.add(mesh)
@@ -110,8 +115,8 @@ export async function parseCampusKit(bytes) {
   let previousHeight = 0, previousShadows
 
   function bucket(parent, name, count, shadow) {
-    const meshes = assets.get(name).map(({geometry,role})=>{
-      const mesh = new T.InstancedMesh(geometry,colors[role],count)
+    const meshes = assets.get(name).map(({geometry,role,finish})=>{
+      const mesh = new T.InstancedMesh(geometry,finish ?? colors[role],count)
       mesh.userData.kit = true
       mesh.name = name+' · '+role
       mesh.castShadow = mesh.receiveShadow = shadow && role === 'stone'
@@ -205,8 +210,9 @@ export async function parseCampusKit(bytes) {
   }
   function trees(parent,items) { place(parent, items.map(treePlacement)) }
   function dispose() {
+    finishes?.dispose()
     for(const geometry of geometries) geometry.dispose()
     for(const mat of owned) mat.dispose()
   }
-  return {building,jointFactory,trees,place,daylight,update,dispose}
+  return {nanshan,building,jointFactory,trees,place,daylight,update,dispose}
 }

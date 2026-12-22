@@ -15,16 +15,23 @@ import { createExplorer, useCampusClock } from './spatial.js'
 import { statuses } from './models.js'
 import { createScene } from './scene.js'
 import { loadCampusKit } from './blender-kit.js'
+import { shortNames, viewpoints } from './nanshan/views.js'
 
 const route = useRoute(), router = useRouter()
 const campus = getCampus(route.query.campus)
 const { buildings } = campus
-const places = campus.sites.filter(p => !buildings.some(b => b.id === p.id))
+const nanshan=campus.key==='nanshan'
+const places = campus.sites.filter(p => !p.wing && !buildings.some(b => b.id === p.id))
+const numbered = nanshan ? campus.sites.filter(p=>p.wing) : []
 const shell = ref(), host = ref(), popup = ref(''), error = ref('')
 const panning = ref(false), angle = ref(''), camera = ref('free'), mode = ref('status')
-const motion = inject('motion'), day = ref(false), weather = ref('晴天')
-const layers = reactive({ buildings: true, roads: true, devices: true, pipes: true, places: false, district: true })
+const motion = inject('motion'), day = ref(nanshan), weather = ref('晴天')
+const layers = reactive({ buildings: true, roads: true, devices: true, pipes: !nanshan, places: false, district: true })
 const layerNames = { buildings: '建筑', roads: '道路', devices: '设备', pipes: '管线', places: '景点标记', district: '周边街区' }
+if(nanshan){
+  layers.labels=true
+  layerNames.labels='楼名标注'
+}
 const categories = {
   building: '空间运行档案', floor: '楼层空间', device: '设备运行档案', road: '园区道路 / 路段信息',
   hotspot: '人员分布 / 楼宇热区', facility: '园区服务设施', poi: '校园场所 / 地点详情', junction: '步行路口'
@@ -38,9 +45,10 @@ const loading = ref(true)
 // 物体、侧栏、镜头都取自同一个选中对象，避免关闭面板后仍停留在楼层剖面。
 const explorer = createExplorer(campus, { focus })
 const object = explorer.selected
+const exterior=ref(false)
 const objectParent = computed(() => explorer.getObjectInfo(object.value?.parent))
 const showDetail = computed(() => Boolean(object.value))
-const selected = computed(() => object.value?.type === 'hotspot' ? null : object.value?.building)
+const selected = computed(() => exterior.value || object.value?.type === 'hotspot' ? null : object.value?.building)
 const activeFloor = computed(() => object.value?.level)
 const floor = computed(() => activeFloor.value?.floor)
 const device = computed(() => object.value?.device)
@@ -66,6 +74,7 @@ const state = reactive({
   selected: computed(() => selected.value?.id),
   highlight: computed(() => explorer.highlighted.value?.site?.id),
   activeDevice: computed(() => device.value?.id),
+  activeSite: computed(() => nanshan && ['poi','facility'].includes(object.value?.type) ? object.value.site.id : null),
   road: computed(() => object.value?.type === 'road' ? object.value.index : -1),
   hotspot: computed(() => object.value?.type === 'hotspot' ? object.value.site.id : null),
   folded: computed(() => shell.value?.folded)
@@ -73,7 +82,7 @@ const state = reactive({
 
 function focus(target) {
   switch (target.type) {
-    case 'building': return scene?.focus(target.building)
+    case 'building': return exterior.value ? scene?.exterior(target.building) : scene?.focus(target.building)
     case 'floor': return scene?.floor(target.building, target.level.floor)
     case 'device': return scene?.device(target.building, target.device)
     case 'hotspot': return scene?.hotspot(target.building)
@@ -88,8 +97,9 @@ function stop() {
 }
 function reset() {
   stop()
+  exterior.value=false
   popup.value = ''
-  if (object.value) shell.value.folded = foldedBeforeDetail
+  if (object.value) shell.value.folded = (nanshan && window.innerWidth<=760) || foldedBeforeDetail
   explorer.clearSelection()
   scene?.home()
 }
@@ -97,13 +107,21 @@ function selectSpatial(id, automatic = false) {
   const target = explorer.getObjectInfo(id)
   if (!target) return
   if (!automatic) stop()
+  exterior.value=false
   if (!object.value) foldedBeforeDetail = shell.value.folded
   shell.value.folded = true
   popup.value = ''
-  if (target.building) layers.buildings = true
+  if (target.building || target.site?.wing) layers.buildings = true
   if (target.type === 'device' || target.type === 'building') layers.devices = true
   if (target.type === 'road') layers.roads = true
   explorer.selectObject(id)
+}
+// 在楼宇档案中原地切换外观与模拟剖面，不改变跨地图使用的业务 ID。
+function toggleExterior(){
+  if (object.value?.type!=='building')return
+  stop()
+  exterior.value=!exterior.value
+  explorer.focusObject(object.value.id)
 }
 function choose(b) {
   const hot = mode.value === 'people' && !object.value
@@ -128,7 +146,7 @@ function view(event) {
   const name = event.target.value
   stop()
   if (name === 'district' || name === 'neighborhood') layers.district = true
-  if (name === 'clock') layers.buildings = true
+  if (name === 'clock' || (nanshan && viewpoints[name])) layers.buildings = true
   scene?.viewpoint(name)
   if (name === 'walker') camera.value = angle.value = name
   else event.target.value = ''
@@ -178,21 +196,23 @@ watch(() => route.query.object, id => {
 watch(layers, () => {
   const open = popup.value
   if (!layers.roads && camera.value === 'walker') reset()
-  if ((!layers.buildings && object.value?.building) || (!layers.roads && object.value?.type === 'road')) reset()
+  if ((!layers.buildings && (object.value?.building||object.value?.site?.wing)) || (!layers.roads && object.value?.type === 'road')) reset()
   else if (!layers.devices && device.value) returnToParent()
   popup.value = open
 })
 onMounted(async () => {
   let kit
   try {
-    kit = await loadCampusKit(lifetime.signal)
+    kit = await loadCampusKit(lifetime.signal,campus.key)
   } catch (e) {
     if (lifetime.signal.aborted) return
     console.warn('已启用基础地图', e)
   }
   if (lifetime.signal.aborted) return
   try {
-    scene = createScene(host.value, state, choose, stop, campus, inspect, pickFloor, { selectRoad: chooseRoad, hover: hoverBuilding, kit })
+    scene = createScene(host.value, state, choose, stop, campus, inspect, pickFloor, {
+      selectRoad: chooseRoad, selectSite: id=>selectSpatial(explorer.idOf(id)), hover: hoverBuilding, kit
+    })
   } catch (e) {
     kit?.dispose()
     error.value = '3D 场景无法启动，请开启浏览器 WebGL 2 和硬件加速。'
@@ -213,14 +233,18 @@ onBeforeUnmount(() => {
 </script>
 <template>
   <MapShell :campus="campus" ref="shell" :object-id="guideId" :detail="showDetail" @reset="reset" @zoom="scene?.zoom($event)">
-    <div class="park-world" ref="host" @pointerdown="popup=''">
+    <div class="park-world" :class="{'nanshan-world':nanshan}" ref="host" @pointerdown="popup=''">
       <p v-if="loading" role="status">正在加载校园地图…</p>
       <template v-if="!error">
         <template v-if="!object">
-          <template v-if="layers.buildings">
+          <template v-if="layers.buildings&&(!nanshan||layers.labels)">
             <button class="pin campus-pin" data-mark="campus" title="返回校园全景" @click="reset"><Landmark/>{{ campus.name }}校区<Focus/></button>
             <button v-for="b in buildings" :key="b.id" :data-mark="b.id" class="pin building-pin" :title="b.name" :style="{'--pin':color(b)}" @click="choose(b)" @pointerenter="hoverBuilding(b.id)" @pointerleave="hoverBuilding('')">
-              <i v-if="layers.devices||mode!=='status'"></i><span>{{b.name}}</span><b v-if="mode!=='status'">{{value(b,mode)}}</b>
+              <i v-if="layers.devices||mode!=='status'"></i><span>{{nanshan?shortNames[b.id]:b.name}}</span><b v-if="mode!=='status'">{{value(b,mode)}}</b>
+            </button>
+            <button v-for="p in numbered" :key="p.id" :data-roof="p.id" class="pin number-pin" :class="{housing:p.category==='生活'}"
+              :title="p.name" :aria-label="'楼号 '+p.name" @click="selectSpatial(explorer.idOf(p.id))">
+              {{p.number}}{{p.category==='生活'?'幢':'号楼'}}
             </button>
           </template>
           <template v-if="layers.places">
@@ -240,11 +264,18 @@ onBeforeUnmount(() => {
       </template>
       <p v-else role="alert">{{error}}</p>
       <button v-if="object?.type==='road'" class="pin road-mark" :data-mark="'road-'+object.index" @click.stop="jumpGuide"><RouteIcon/>{{object.segment}}</button>
+      <button v-if="state.activeSite&&layers.buildings" class="pin site-pin" data-mark="active-place" @click.stop="jumpGuide">
+        <MapPin/>{{object.name}}
+      </button>
     </div>
     <SpatialPanel v-if="object" :key="object.id" :title="object.name" :category="categories[object.type]"
       :back-label="object.parent?'返回 '+objectParent?.name:''" :locate="true"
       @close="reset" @back="returnToParent" @locate="stop(); explorer.focusObject(object.id)">
       <BuildingDetail v-if="object.type==='building'||object.type==='floor'||object.type==='hotspot'" :object="explorer.getObjectInfo(guideId)" :tick="tick" @select="selectSpatial">
+        <button v-if="nanshan&&object.type==='building'" class="bridge-action exterior-action" :aria-pressed="exterior" @click="toggleExterior">
+          <GalleryVerticalEnd v-if="exterior"/><Building2 v-else/>
+          {{exterior?'查看模拟楼层':'查看建筑外观'}}<ChevronRight/>
+        </button>
         <div v-if="object.type==='hotspot'" class="hotspot-card">
           <div class="hotspot-value"><Users/><b>{{value(object.building,'people')}}</b><span>人在楼</span></div>
           <small>人员热区由示意人流模型计算，可继续进入楼层查看分布。</small>
@@ -262,7 +293,7 @@ onBeforeUnmount(() => {
         <button class="bridge-action" @click="jumpGuide"><MapPin/>在 2.5D 地图中探索这段校园道路 <ArrowUpRight/></button>
       </section>
       <section v-else class="poi-detail">
-        <div class="poi-illustration"><MapPin/><span>{{object.type==='facility'?object.profile.service:'校园地点'}}</span></div>
+        <div class="poi-illustration"><MapPin/><span>{{object.type==='facility'?object.profile.service:object.site?.wing?object.site.category+'建筑':'校园地点'}}</span></div>
         <div class="row"><span>开放时间</span><b>{{object.profile?.hours||'全天开放 · 示意'}}</b></div>
         <p>{{object.profile?.tip||object.site.story}}</p>
         <div class="row"><small>地图对象编号</small><code>{{object.id}}</code></div>
@@ -290,7 +321,7 @@ onBeforeUnmount(() => {
         <div class="row"><b>异常设备</b><small>{{issues.length}} / {{stats.devices.length}} 台</small></div>
         <button v-for="d in issues" :key="d.id" :class="d.state==='预警'?'is-warning':'is-offline'" @click="inspect(d)">
           <TriangleAlert v-if="d.state==='预警'"/><Unplug v-else/>
-          <span>{{d.state==='预警'?'读数超阈值':'设备通信中断'}} · {{campus.places[d.building].name}} · {{d.floor}}F {{d.name}}</span>
+          <span>{{d.state==='预警'?'读数超阈值':'设备通信中断'}} · {{nanshan&&d.building==='library'?'13号楼':campus.places[d.building].name}} · {{d.floor}}F {{d.name}}</span>
           <ChevronRight/>
         </button>
         <small>固定模拟状态 · 不代表实时告警</small>
@@ -327,7 +358,10 @@ onBeforeUnmount(() => {
       <select v-model="angle" :class="{tracking:camera==='walker'}" aria-label="切换视角" @change="view">
         <option disabled value="">视角</option>
         <option v-if="!object" value="district">周边鸟瞰</option>
-        <option v-if="!object" value="clock">钟楼近景</option>
+        <option v-if="!object && !nanshan" value="clock">钟楼近景</option>
+        <template v-if="!object && nanshan">
+          <option v-for="(preset,key) in viewpoints" :key="key" :value="key">{{preset.name}}</option>
+        </template>
         <option v-if="!object && campus.key==='nanshan'" value="neighborhood">沿街住宅</option>
         <option v-if="!object && layers.roads" value="walker">行人近景</option>
         <option value="top">垂直俯瞰</option><option value="east">东侧</option><option value="south">南侧</option><option value="west">西侧</option>
@@ -349,6 +383,17 @@ onBeforeUnmount(() => {
   .pin {visibility:hidden;position:absolute;top:0;left:0;border:1px solid color-mix(in srgb,var(--pin),transparent 40%);padding:6px 10px;font-size:13px;background:#071d38ea;color:#fff;border-radius:7px;box-shadow:0 3px 10px #06163366;white-space:nowrap}
   .pin[hidden]{display:none}
   .pin:after {content:'';position:absolute;top:100%;width:1px;height:var(--leader,14px);background:var(--pin);pointer-events:none}
+  &.nanshan-world .building-pin::after {left:50%;transform-origin:top;transform:rotate(var(--tilt,0rad))}
+  .site-pin {--pin:#74e8fc;background:#0a3656ed}
+  .site-pin svg {width:15px;height:15px}
+  .pin.number-pin {
+    --pin:#9ce8f1;--leader:10px;background:#0b3547ea;font-size:12px;font-weight:600;
+    height:23px;padding:0 6px;border-radius:6px;box-shadow:0 1px 5px #06163348;
+    &.housing{--pin:#ffdea5;background:#65402bed}
+    &::after{left:50%}
+    &:is(:hover,:focus-visible){background:#0069a5}
+    @media(max-width:760px){font-size:10px;padding:0 4px;height:20px;--leader:5px}
+  }
   .pin i {width:7px;height:7px;background:var(--pin);border-radius:50%;box-shadow:0 0 8px var(--pin)}
   .pin:hover,.picked {background:#045da7;z-index:1}
   .pin.campus-pin {--pin:#72e4ff;padding:8px 13px;gap:9px;font-size:15px;font-weight:600;box-shadow:0 2px 16px #0a223f80}
@@ -467,6 +512,8 @@ onBeforeUnmount(() => {
   .bridge-action{width:100%;justify-content:space-between;margin-top:14px;padding:10px 11px;border:1px solid #62d9f445;border-radius:9px;background:linear-gradient(90deg,#117d9c35,#153a5922);color:#b9f3ff;font-size:clamp(13px,.83vw,16px)}
   .bridge-action:hover{border-color:#83ebff;box-shadow:0 0 18px #46d6ff1b}
   .bridge-action svg{width:16px;height:16px;flex:none}
+  .building-detail .exterior-action{margin:9px 0;color:#c6f7ff;background:#124369;border-color:#6cd5ff70}
+  .exterior-action svg:last-child{margin-left:auto}
   .road-detail,.poi-detail{color:#a6c6dc;font-size:clamp(14px,.9vw,17px);line-height:1.65}
   .road-meter{display:flex;align-items:center;gap:9px;padding:14px;border:1px solid #57cfe734;border-radius:11px;background:radial-gradient(ellipse at left,#1188a52b,transparent 75%),#0a294122;color:#80eaff}
   .road-meter svg{width:22px}.road-meter b{font:600 1.9em Arial;color:#f4fcff}.road-meter span{font-size:.92em}

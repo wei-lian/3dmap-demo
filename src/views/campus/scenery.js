@@ -2,6 +2,9 @@ import * as T from 'three'
 import { canopy, leaves } from './landscape-textures.js'
 import { roadWidth } from './campus-data.js'
 import { gateBounds } from './site-plan.js'
+import { siteClearance, entryPlanting } from './nanshan/grounds.js'
+import { segmentDistance } from './nanshan/neighborhood.js'
+import { inGarden } from './nanshan/garden.js'
 
 // 以实际铺装边界和建筑外轮廓限制山体和树阵，给路口、看台和入口台阶留出空间。
 function plantingArea(campus) {
@@ -13,8 +16,18 @@ function plantingArea(campus) {
   if (campus.courts) blocks.push(campus.courts)
   blocks.push(gateBounds(campus))
   const point = new T.Vector3(), nearest = new T.Vector3()
+  const clear=campus.wings && siteClearance(campus)
   function clearance(x, z) {
     point.set(x, 0, z)
+    if (clear) {
+      let allowed=clear(x,z)
+      for (const [i,road] of roads.entries()) {
+        road.closestPointToPoint(point,true,nearest)
+        const w=campus.roadInfo[i].width
+        allowed=Math.min(allowed,nearest.distanceTo(point)-w/2-(w<4?1:3.8))
+      }
+      return allowed
+    }
     let dist = Infinity
     for (const road of roads) {
       road.closestPointToPoint(point, true, nearest)
@@ -32,6 +45,7 @@ function plantingArea(campus) {
 // 同一条高程网格用于山坡绘制和树根定位。网格外圈沉入地面，避免从侧面看到矩形悬边。
 function terrain(scene, campus, clearance, grass) {
   const patches = []
+  const boundary=campus.wings&&campus.boundary
   for (const [cx, cz, w, d, height] of campus.hills) {
     const cols = Math.ceil(w / 4), rows = Math.ceil(d / 4)
     const geometry = new T.PlaneGeometry(w * 2, d * 2, cols, rows)
@@ -43,11 +57,17 @@ function terrain(scene, campus, clearance, grass) {
       geometry.attributes.uv.setXY(i, x + cx, -z - cz)
       const a = x / w, b = z / d
       const ridge = .91 + .1 * Math.sin(a * 6 + b * 3) + .12 * Math.cos(b * 8)
-      const rim = Math.max(0, 1 - a * a - b * b)
-      const fade = rim ? T.MathUtils.smoothstep(clearance(x + cx, z + cz), 4, 42) : 0
+      const rim = campus.wings && !inPolygon(campus.boundary,x+cx,z+cz)?0:Math.max(0, 1 - a * a - b * b)
+      let fade = rim ? T.MathUtils.smoothstep(clearance(x + cx, z + cz), 4, 42) : 0
+      if(boundary && fade>0){
+        const pt=[x+cx,z+cz]
+        let setback=Infinity
+        for(let j=0;j<boundary.length;j++)setback=Math.min(setback,segmentDistance(pt,boundary[j],boundary[(j+1)%boundary.length]))
+        fade*=T.MathUtils.smoothstep(setback,1,42)
+      }
       // Only bury the outer grid. Keep the height field and planting seed on land unchanged.
-      const skirt = rim === 0 ? .9 : 0
-      const y = height * ridge * rim ** 2 * fade - 1.5 - skirt
+      const skirt = rim === 0 ? (campus.wings?2.48:.9) : 0
+      const y = height * ridge * rim ** 2 * fade - 1.5 - skirt + (campus.turf||0)
       p.setY(i, y)
       const tint = base.clone().lerp(high, Math.max(0, y / height))
       tint.multiplyScalar(.93 + .07 * Math.sin(.089 * x + .054 * z))
@@ -72,7 +92,7 @@ function terrain(scene, campus, clearance, grass) {
     })
   }
   return (x, z) => {
-    let y = inPolygon(campus.boundary, x, z) ? 0 : -1
+    let y = inPolygon(campus.boundary, x, z) ? campus.turf||0 : -1
     for (const sample of patches) y = Math.max(y, sample(x, z))
     return y
   }
@@ -106,18 +126,22 @@ export function plantCampus(scene, campus, random, grass = null, kit, props = []
     const axis = b.clone().sub(a)
     add(trunk, a.clone().lerp(b, .5), radius, axis.length(), radius, bark, axis.normalize())
   }
-  function tree(x, z, h, woodland) {
+  function tree(x, z, h, woodland, entrance=false) {
     const y = groundY(x, z)
     if (y < 0 || clearance(x, z) < h * .25 || campus.water.some(poly => inPolygon(poly, x, z))) return
+    if (real && inGarden(x,z,h*.19))return
     if (trees.some(t => (x - t.x) ** 2 + (z - t.z) ** 2 < ((t.h + h) * .29) ** 2)) return
     if (props.some(p => (x-p.x)**2 + (z-p.z)**2 < (p.radius + 2.5)**2)) return
     const specimen = { x, y, z, h, woodland }
+    if(real&&woodland)specimen.spread=T.MathUtils.clamp(clearance(x,z)/(h*.39),1,1.32)
     trees.push(specimen)
     if (kit) {
       const choice = random()
-      const name = woodland && choice < .49 ? 'grove' : choice < (woodland ? .71 : .15) ? 'cedar'
+      const name = real ? (choice < (woodland ? .94 : .78)?'grove':
+        choice<.81?'cedar':choice<.85?'ginkgo':'camphor')
+        : woodland && choice < .49 ? 'grove' : choice < (woodland ? .71 : .15) ? 'cedar'
         : choice > (woodland ? .94 : .74) ? 'ginkgo' : 'camphor'
-      Object.assign(specimen, {name, angle: random()*Math.PI*2, tint: .8+.31*random()})
+      Object.assign(specimen, {name:entrance?'camphor':name, angle: random()*Math.PI*2, tint: .8+.31*random()})
       return
     }
     const point = (a, b, c) => new T.Vector3(x + a * h, y + b * h, z + c * h)
@@ -144,21 +168,27 @@ export function plantCampus(scene, campus, random, grass = null, kit, props = []
     }
     add(foliage, point(axis, .819, 0), h * radius * .9, h * .199, h * radius * .86, tint.clone().multiplyScalar(1.27))
   }
+  const real=!!campus.wings
+  if (real) entryPlanting((x,z,h)=>tree(x,z,h,false,true))
   for (const [cx, cz, w, d] of campus.hills) {
-    for (let i = 0; i < Math.min(w * d / 169, 255); i++) {
+    for (let i = 0; i < Math.min(w * d / (real?74:169), real?450:255); i++) {
       const a = random() * 2 - 1, b = random() * 2 - 1
-      if (a * a + b * b < .93) tree(cx + w * a, cz + d * b, 20 + random() * 21, true)
+      if (a * a + b * b < .93) tree(cx + w * a, cz + d * b, real?8.6+random()*8.4:20 + random() * 21, true)
     }
   }
-  for (const [[x, z], [u, v]] of campus.streets) {
+  for (const [index,[[x, z], [u, v]]] of campus.streets.entries()) {
     const len = Math.hypot(u - x, v - z), dx = (u - x) / len, dz = (v - z) / len
     for (const side of [-1, 1]) {
-      for (let t = 38; t < len - 13; t += 32) {
-        if (random() < .32) continue
-        const offset = (19.5 + random() * 3) * side
-        tree(x + dx * t - dz * offset, z + dz * t + dx * offset, 17 + random() * 9, false)
+      for (let t = real?6:38; t < len - (real?3:13); t += real?8.2:32) {
+        if (random() < (real ? .085 : .32)) continue
+        const offset = (real?campus.roadInfo[index].width/2+6.3+random()*1.2:19.5 + random() * 3) * side
+        tree(x + dx * t - dz * offset, z + dz * t + dx * offset, real?6.6+random()*4.4:17 + random() * 9, false)
       }
     }
+  }
+  if (real) {
+    // 乔木沿湖岸、宿舍间和教学区内院散植，避开建筑、步道和水面。
+    for(let i=0;i<960;i++) tree(299+random()*625,53+random()*720,5+random()*6,false)
   }
   function batch(name, parts, geometry, map = null) {
     const material = new T.MeshLambertMaterial({
@@ -203,6 +233,7 @@ export function plantCampus(scene, campus, random, grass = null, kit, props = []
   }))
   shade.name = '树荫'
   scene.add(shade)
+  return groundY
 }
 
 // 由中心到边缘减淡的贴地阴影，不需要开启实时阴影贴图。
@@ -264,7 +295,7 @@ function figureParts() {
 }
 
 // 使用 +X 作为前向。头、肩、髋、肘和膝分别活动，鞋底零高度对应路面。
-export function createPedestrian(index = 0, kit) {
+export function createPedestrian(index = 0, kit, size = 1) {
   const style = index % outfits.length
   const root = new T.Group(), makePart = kit ? kit.jointFactory(style) : figureParts()
   function joint(key, parent, x, y, z, build) {
@@ -273,7 +304,7 @@ export function createPedestrian(index = 0, kit) {
     return part
   }
   const { coat, pants, bag, shirt, skin, hair } = outfits[style]
-  const scale = [1, .96, 1.035][style]
+  const scale = [1, .96, 1.035][style]*size
   root.scale.setScalar(scale)
   const shadow = new T.Mesh(shadowGeometry(), new T.MeshBasicMaterial({
     color: '#07171b', vertexColors: true, transparent: true, opacity: .58, depthWrite: false

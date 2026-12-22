@@ -4,12 +4,21 @@ import { campusNames } from './campus-data.js'
 import { useRoute,useRouter } from 'vue-router'
 import { ArrowLeft,Box,Map,Maximize,Minimize,Landmark,Plus,Minus,Scan,PanelLeft } from 'lucide-vue-next'
 import './maps.scss'
-defineProps({paper:Boolean,campus:Object,objectId:String,detail:Boolean})
+const props=defineProps({paper:Boolean,campus:Object,objectId:String,detail:Boolean})
 defineEmits(['zoom','reset'])
 const route=useRoute(),router=useRouter()
 function switchCampus(campus){router.push({name:route.name,query:{...route.query,campus,object:undefined}})}
 const full=ref(false), warning=ref('')
 const folded=ref(window.innerWidth<=760)
+const compact=window.matchMedia('(max-width:760px)')
+let widePanelFolded=false
+// 进窄屏时收起南山数据面板，避免把取景和视角菜单一起挡住。横屏时恢复原选择。
+function orient({matches}){
+  if(matches){
+    if(!props.detail)widePanelFolded=folded.value
+    folded.value=true
+  }else if(!props.detail)folded.value=widePanelFolded
+}
 const sync=()=>{full.value=!!document.fullscreenElement}
 // 仅切换浏览器全屏，失败时保留可操作的原视图。
 async function fullscreen(){
@@ -18,8 +27,15 @@ async function fullscreen(){
     else await document.documentElement.requestFullscreen()
   }catch{warning.value='当前浏览器不支持全屏'}
 }
-onMounted(()=>{sync();document.addEventListener('fullscreenchange',sync)})
-onBeforeUnmount(()=>document.removeEventListener('fullscreenchange',sync))
+onMounted(()=>{
+  sync()
+  document.addEventListener('fullscreenchange',sync)
+  if(props.campus.wings)compact.addEventListener('change',orient)
+})
+onBeforeUnmount(()=>{
+  document.removeEventListener('fullscreenchange',sync)
+  if(props.campus.wings)compact.removeEventListener('change',orient)
+})
 defineExpose({folded})
 </script>
 <template>
@@ -46,7 +62,8 @@ defineExpose({folded})
         <button title="缩小" @click="$emit('zoom',.8)"><Minus/></button>
         <button title="全景复位" @click="$emit('reset')"><Scan/></button>
       </div>
-      <small class="map-source">{{campus.name}} · {{campus.reference}} · {{paper?'校园与周边为插画示意，勿用于实地导航':'模拟数据 · 建筑、设备位置及周边街区为示意'}}</small>
+      <small v-if="campus.wings" class="map-source">南山 · 参考公开航拍与校园导图 · {{paper?'路线示意，勿作实地导航':'楼层、设备及校外街区为示意'}}</small>
+      <small v-else class="map-source">{{campus.name}} · {{campus.reference}} · {{paper?'校园与周边为插画示意，勿用于实地导航':'模拟数据 · 建筑、设备位置及周边街区为示意'}}</small>
     </section>
   </main>
 </template>

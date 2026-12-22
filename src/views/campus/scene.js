@@ -2,6 +2,10 @@ import * as T from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { model,landscape,rise,level,statuses,createPedestrian } from './models.js'
 import { roadWidth } from './campus-data.js'
+import { humanScale } from './nanshan/grounds.js'
+import { anchor, campusFrame, viewpoints, facades } from './nanshan/views.js'
+import { point as surveyed, unit } from './nanshan/buildings.js'
+import { sitePicker, buildingLabel, roofLabels } from './nanshan/picking.js'
 import { district } from './district.js'
 import { roadSurface, sidewalkWalkways } from './site-plan.js'
 
@@ -11,7 +15,7 @@ const sidewalkTurnRadius=.8
 export function planTraffic(streets,{pedestrians=3,pipePulses=3,walkways=sidewalkWalkways(streets)}={}) {
   const long=streets
     .map((edge,index)=>({edge,index,length:Math.hypot(edge[1][0]-edge[0][0],edge[1][1]-edge[0][1])}))
-    .filter(path=>path.length>=125)
+    .filter(path=>path.length>=(walkways.some(w=>w.width<roadWidth)?75:125))
     .map(path=>({...path,walkway:walkways.filter(w=>w.index===path.index)
       .sort((a,b)=>(b.end-b.start)-(a.end-a.start))[0]}))
     .sort((a,b)=>b.length-a.length)
@@ -59,16 +63,16 @@ export function walkOnSidewalk(way,travel) {
 }
 
 // 只保留少量漫步人物和设备管线脉冲，不生成重复巡回车辆。
-export function traffic(roads,pipes,streets,kit,walkways=sidewalkWalkways(streets)) {
+export function traffic(roads,pipes,streets,kit,walkways=sidewalkWalkways(streets),size=1) {
   const actors=[]
   for(const [i,path] of planTraffic(streets,{walkways}).entries()){
     const {edge,index,length,pedestrian,pulse,walkway}=path
     const [[x,z],[u,v]]=edge
     const angle=-Math.atan2(v-z,u-x)
     if(pedestrian){
-      const {root,walk}=createPedestrian(i,kit)
+      const {root,walk}=createPedestrian(i,kit,size)
       root.name='校园行人'
-      const speed=[4.5,4.85,4.65][i]
+      const speed=[4.5,4.85,4.65][i]*size
       const cycle=2*(walkway.end-walkway.start-2*sidewalkTurnRadius)+2*Math.PI*sidewalkTurnRadius
       // 第三位从转身前开始，便于连续帧检查转向和支撑脚。
       const start=i===2 ? walkway.end-walkway.start-2*sidewalkTurnRadius-.2 : cycle*(.13+i*.23)
@@ -99,15 +103,17 @@ export function traffic(roads,pipes,streets,kit,walkways=sidewalkWalkways(street
 }
 
 // 按照用户选项渲染天气与光照，雨粒子使用一份动态顶点缓存。
-function atmosphere(scene) {
+function atmosphere(scene,real) {
   const sky=new T.HemisphereLight(0xcdeaff,0x6d80ac),sun=new T.DirectionalLight(0xfff2d0)
   sun.target.position.set(570,0,430)
-  sun.position.copy(sun.target.position).add(new T.Vector3(-450,620,350))
+  // 南山正门朝东北，晨光从东侧斜入，两翼、檐口和架空层都能保留明暗关系。
+  sun.position.copy(sun.target.position).add(real?new T.Vector3(649,660,91):new T.Vector3(-450,620,350))
   sun.castShadow=true
   Object.assign(sun.shadow.camera,{left:-765,right:765,top:690,bottom:-690,near:8,far:1670})
+  if(real)Object.assign(sun.shadow.camera,{left:-560,right:560,top:524,bottom:-524})
   sun.shadow.camera.updateProjectionMatrix()
   sun.shadow.mapSize.set(2048,2048)
-  sun.shadow.normalBias=.52
+  sun.shadow.normalBias=real ? .19 : .52
   sun.shadow.bias=-.00028
   scene.add(sky,sun,sun.target)
   const data=new Float32Array(2400*6)
@@ -123,10 +129,16 @@ function atmosphere(scene) {
   return (day,weather,dt)=>{
     shower.visible=weather==='雨天'
     sky.intensity=day?1.9:1.22; sun.intensity=day?2.1:.76
+    if(real && day){
+      const cloudy=weather!=='晴天'
+      sky.intensity=cloudy?2.36:1.86
+      sun.intensity=cloudy?1.14:2.64
+      sun.color.set(cloudy?0xf8f6e9:0xffe7c4)
+    }else if(real)sun.color.set(0xfff2d0)
     sky.color.set(day?0xe6f6ff:0x85baff)
     scene.fog.color.set(day?0xcee8ee:0x0a1c39)
     scene.background=scene.fog.color
-    scene.fog.density=weather==='雾天'?.00055:shower.visible?.00032:day?.000127:.000146
+    scene.fog.density=weather==='雾天'?.00055:shower.visible?.00032:day?(real?.00018:.000127):.000146
     if(shower.visible) {
       for(let i=1;i<data.length;i+=6){
         data[i]=(data[i]+720-dt*420)%720;data[i+3]=data[i]-13
@@ -137,7 +149,7 @@ function atmosphere(scene) {
 }
 
 // 轮廓、定位环和道路高亮独立于业务模型，无需进入射线拾取列表。
-function effects(scene){
+function effects(scene,campus){
   const group=()=>{
     const root=new T.Group()
     root.visible=false
@@ -177,10 +189,11 @@ function effects(scene){
   }
   function outline(b,y){
     frame.visible=true
-    frame.position.set(b.x,y,b.center)
+    frame.position.set(b.x,y,b.center??b.z)
+    frame.rotation.y=b.angle ? -b.angle*Math.PI/180 : 0
     for(const line of frame.children){
       const {side,edge,haze}=line.userData
-      const thick=haze?3.6:1.05
+      const thick=(haze?3.6:1.05)*(b.kind ? .34 : 1)
       const horizontal=edge==='horizontal'
       line.scale.set(horizontal?b.w+4:thick,thick,horizontal?thick:b.d+4)
       line.position.set(horizontal?0:side*(b.w/2+1),0,horizontal?side*(b.d/2+1):0)
@@ -209,6 +222,7 @@ function effects(scene){
     strip.position.set((x+u)/2,3,(z+v)/2)
     strip.rotation.y=-Math.atan2(v-z,u-x)
     strip.scale.x=Math.hypot(u-x,v-z)
+    if(campus.wings)strip.scale.z=campus.roadInfo[campus.streets.indexOf(segment)].width/roadWidth
   }
   return {
     stage,outline,beacon,
@@ -218,7 +232,7 @@ function effects(scene){
 }
 
 // 一张渐变贴图同时表现暖色灯头与路面的光斑，避免每盏灯都参与实时光照。
-function streetLights(parent,lamps){
+function streetLights(parent,lamps,scale=1){
   if(!lamps?.length)return null
   const root=new T.Group(),size=64,rgba=new Uint8Array(size*size*4)
   for(let i=0;i<size*size;i++){
@@ -234,8 +248,8 @@ function streetLights(parent,lamps){
     new T.MeshBasicMaterial({...glow,opacity:.34}),lamps.length)
   const matrix=new T.Matrix4(),bulbs=[]
   lamps.forEach(([x,z],i)=>{
-    floor.setMatrixAt(i,matrix.makeScale(29,1,29).setPosition(x,2.05,z))
-    bulbs.push(x,19.09,z)
+    floor.setMatrixAt(i,matrix.makeScale(29*scale,1,29*scale).setPosition(x,2.05,z))
+    bulbs.push(x,1.86+17.23*scale,z)
   })
   const geometry=new T.BufferGeometry()
   geometry.setAttribute('position',new T.Float32BufferAttribute(bulbs,3))
@@ -245,12 +259,12 @@ function streetLights(parent,lamps){
   return (day,dist)=>{
     root.visible=!day
     const far=T.MathUtils.smoothstep(dist,45,480)
-    halo.size=6+21*far
+    halo.size=(6+21*far)*scale
     halo.opacity=.42+.43*far
   }
 }
 
-export function createScene(host,state,select,cancelFlight,campus,inspect,selectFloor,{selectRoad,hover,kit}={}) {
+export function createScene(host,state,select,cancelFlight,campus,inspect,selectFloor,{selectRoad,selectSite,hover,kit}={}) {
   const renderer=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance'})
   // 日景只在地物图层变化时更新一次阴影。行人使用自己的动态接触阴影。
   renderer.shadowMap.enabled=true
@@ -264,10 +278,16 @@ export function createScene(host,state,select,cancelFlight,campus,inspect,select
   controls.minPolarAngle=.15;controls.maxPolarAngle=1.38
   controls.minDistance=24;controls.maxDistance=5100;controls.autoRotateSpeed=.85
   const {buildings,streets}=campus
+  const real=!!campus.wings
+  const personSize=real?humanScale:1
+  if(real){
+    controls.minDistance=4.2
+    controls.minPolarAngle=.022
+  }
   const terrain=new T.Group()
   scene.add(terrain)
-  const {roads,pipes,context,lamps,walkways}=landscape(terrain,campus,kit),updateWeather=atmosphere(scene)
-  const illumination=streetLights(roads,lamps)
+  const {roads,pipes,context,lamps,walkways}=landscape(terrain,campus,kit),updateWeather=atmosphere(scene,real)
+  const illumination=streetLights(roads,lamps,real ? .29 : 1)
   terrain.traverse(obj=>{
     if(!obj.isMesh || !obj.material.isMeshLambertMaterial)return
     obj.castShadow=(obj.isInstancedMesh&&!obj.material.polygonOffset)||obj.name==='山坡'
@@ -275,7 +295,7 @@ export function createScene(host,state,select,cancelFlight,campus,inspect,select
   })
   const city=district(campus,kit)
   terrain.add(city.root)
-  const move=traffic(roads,pipes,streets,kit,walkways)
+  const move=traffic(roads,pipes,streets,kit,walkways,personSize)
   const pipeBody=pipes.children.find(p=>p.isInstancedMesh)
   const pipeShape=pipeBody?.geometry.attributes.position
   if(pipeBody)pipeBody.material.transparent=true
@@ -283,16 +303,17 @@ export function createScene(host,state,select,cancelFlight,campus,inspect,select
   let previousWidth
   const blocks=buildings.map(b=>model(b,scene,kit))
   for(const {shell} of blocks)shell.traverse(o=>{if(o.isInstancedMesh)o.castShadow=true})
-  const fx=effects(scene)
-  const center=new T.Vector3(570,24,455)
+  const fx=effects(scene,campus)
+  const center=real?new T.Vector3(619,10,374):new T.Vector3(570,24,455)
   const walkers=roads.children.filter(o=>o.name==='校园行人')
   const walker=walkers.at(-1)
   const walkTarget=new T.Vector3(),walkOffset=new T.Vector3()
   let flight,frame,last=0,time=0,down,width,height,compact,hovered
-  let panelWidth, sheetWidth
-  const poi=campus.sites.filter(site=>!buildings.some(b=>b.id===site.id))
+  let panelWidth, sheetWidth, reframe
+  const poi=campus.sites.filter(site=>!site.wing&&!buildings.some(b=>b.id===site.id))
   // 场地中心与步行路线的停靠点分开，点选标记时对准地物。
   function location(site){
+    if(real)return anchor(campus,site.id)
     if(site.id==='field')return [campus.track[0],4,campus.track[1]]
     return [site.x,site.id==='gate'?37:5,site.z]
   }
@@ -313,6 +334,7 @@ export function createScene(host,state,select,cancelFlight,campus,inspect,select
 
   // 画面偏移为操作面板留出空间，保持镜头目标和点击拾取一致。
   function resize(){
+    const changed=width!==host.clientWidth||height!==host.clientHeight
     width=Math.max(1,host.clientWidth);height=Math.max(1,host.clientHeight);compact=width<=760
     // 右侧详情按需挂载，使用同一对 CSS 变量的已解析宽度，兼容 clamp()。
     const styles=getComputedStyle(host)
@@ -325,8 +347,11 @@ export function createScene(host,state,select,cancelFlight,campus,inspect,select
     renderer.setPixelRatio(Math.min(devicePixelRatio,1.6))
     renderer.setSize(width,height)
     shift()
+    // 旋转屏幕时用新视口重新构图，手动平移和旋转过的视角不重置。
+    if(real&&changed&&state.camera!=='orbit')reframe?.()
   }
   function fly(target,eye,instant=false){
+    reframe=null
     flight={target,eye,from:camera.position.clone(),origin:controls.target.clone(),progress:instant?1:0}
   }
   // 对包围盒的八个角分别计算视锥所需距离，避免窄屏楼层或标签被面板裁掉。
@@ -346,19 +371,60 @@ export function createScene(host,state,select,cancelFlight,campus,inspect,select
     }
     const radius=Math.min(length,controls.maxDistance)
     fly(target,target.clone().add(depth.setLength(radius)),instant)
+    if(real)reframe=()=>frameObject(target,direction,size,true)
     return radius
   }
   let homeRadius
-  function home(instant=false){homeRadius=frameObject(center,[.47,.95,1],[803,152,676],instant)}
+  // 南山呈折角形，按实际投影极值求镜头位置，不把西南角空白包围盒算进景深。
+  function frameSite(instant,vertical=false){
+    const {left,right}=padding()
+    const usableW=Math.max(160,width-left-right-(compact?30:91))
+    const usableH=Math.max(150,height-(compact?168:181))
+    const depth=new T.Vector3(...(vertical?[0,1,.023]:compact?[.1,2,1]:[-.62,1.13,1])).normalize()
+    const across=new T.Vector3().crossVectors(camera.up,depth).normalize()
+    const upward=new T.Vector3().crossVectors(depth,across)
+    const focal=height/Math.tan(T.MathUtils.degToRad(camera.fov/2))
+    const coords=campusFrame(campus).map(p=>new T.Vector3(...p).sub(center))
+    const target=center.clone()
+    function fit(axis,span){
+      const edge=side=>Math.max(...coords.map(v=>v.dot(depth)+side*v.dot(axis)*focal/span))
+      const a=edge(1),b=edge(-1)
+      target.addScaledVector(axis,(a-b)*span/(2*focal))
+      return (a+b)/2
+    }
+    homeRadius=Math.max(fit(across,usableW),fit(upward,usableH))
+    // 画面下沿留出工具条高度，文澜书院最南侧的19幢仍能点选。
+    target.addScaledVector(upward,-(compact?24:29)*homeRadius/focal)
+    fly(target,target.clone().addScaledVector(depth,homeRadius),instant)
+    reframe=()=>frameSite(true,vertical)
+  }
+  function home(instant=false){
+    if(real)return frameSite(instant)
+    homeRadius=frameObject(center,[.47,.95,1],[803,152,676],instant)
+  }
+  // 宽度定义在主体所在的竖直平面，近处门楼不会被镜头推到画框以外。
+  function siteView(preset,instant=false){
+    const {left,right,bottom}=padding()
+    const [u,h,v]=preset.at,[x,z]=surveyed(u,v)
+    const target=new T.Vector3(x,h*unit,z)
+    const aspect=Math.max(.52,(width-left-right)/Math.max(150,height-bottom))
+    const focal=height/Math.tan(T.MathUtils.degToRad(camera.fov/2))/2
+    const span=Math.max(.61,1/aspect)*preset.width*unit
+    const radius=focal*span/Math.max(150,height-bottom)
+    fly(target,target.clone().add(new T.Vector3(...preset.direction).setLength(radius)),instant)
+    reframe=()=>siteView(preset,true)
+  }
   // 预设视角不改变当前选择，建筑剖面使用近距离视角。
   function viewpoint(name){
+    if(real && viewpoints[name])return siteView(viewpoints[name])
+    if(real && name==='top' && !state.detail)return frameSite(false,true)
     if(name==='district')return frameObject(center,[.21,1.13,1],[1700,145,1450])
     if(name==='clock'){
       const b=buildings.find(item=>item.id==='library')
       return frameObject(new T.Vector3(b.x,63,b.center),[.53,.53,1],[b.w+82,154,b.d+68])
     }
     if(name==='neighborhood'&&campus.key==='nanshan'){
-      return fly(new T.Vector3(626,13,895),new T.Vector3(675,97,779))
+      return fly(new T.Vector3(972,8,873),new T.Vector3(1004,57,974))
     }
     if(name==='walker'&&walker){
       // 镜头沿道路轴线移动，不随转身摆动。位置和人物姿势取自同一帧。
@@ -368,8 +434,9 @@ export function createScene(host,state,select,cancelFlight,campus,inspect,select
       walkOffset.x+=axis.z*6
       walkOffset.z-=axis.x*6
       walkOffset.y=8
+      walkOffset.multiplyScalar(personSize)
       walkTarget.copy(walker.position)
-      walkTarget.y+=4
+      walkTarget.y+=4*personSize
       fly(walkTarget.clone(),walkTarget.clone().add(walkOffset))
       return
     }
@@ -385,17 +452,22 @@ export function createScene(host,state,select,cancelFlight,campus,inspect,select
   }
   function focus(b){
     const h=(b.floors-1)*rise+24
-    frameObject(new T.Vector3(b.x,h*.5,b.center),[.36,.39,1],[b.w+10,h,b.d+8])
+    const {w,d}=b.section??b
+    frameObject(new T.Vector3(b.x,h*.5,b.center),[.36,.39,1],[w+10,h,d+8])
+  }
+  function exterior(b){
+    if(real && facades[b.id])siteView(facades[b.id])
   }
   function floor(b,n){
     if(!n)return focus(b)
-    frameObject(new T.Vector3(b.x,(n-1)*rise+10,b.center),[.21,1,.86],[b.w+16,28,b.d+16])
+    const {w,d}=b.section??b
+    frameObject(new T.Vector3(b.x,(n-1)*rise+10,b.center),[.21,1,.86],[w+16,28,d+16])
   }
   function device(b,dev){
     const machine=blocks.find(m=>m.b.id===b.id)?.machines.find(m=>m.dev.id===dev.id)
     if(!machine)return
     const h=machine.unit.userData.height
-    const target=new T.Vector3(b.x+dev.x,(dev.floor-1)*rise+(h+3)/2,b.center+dev.z)
+    const target=new T.Vector3(b.x+machine.unit.position.x,(dev.floor-1)*rise+(h+3)/2,b.center+machine.unit.position.z)
     frameObject(target,[.46,.64,1],[38,36,28])
   }
   function road(index){
@@ -411,15 +483,28 @@ export function createScene(host,state,select,cancelFlight,campus,inspect,select
   }
   function focusPoint(position,site){
     if(!position)return
+    if(real && site){
+      if(site.wing) {
+        const {x,z,w,h,d,angle}=site.wing
+        const a=angle*Math.PI/180
+        const facing=[.28*Math.cos(a)-Math.sin(a),.84,Math.cos(a)+.28*Math.sin(a)]
+        return frameObject(new T.Vector3(x,h*.51+1.5,z),facing,[w+10,h+10,d+15])
+      }
+      const preset=viewpoints[site.id==='gate'?'entrance':site.id]
+      if(preset)return siteView(preset)
+    }
     const target=site?new T.Vector3(...location(site)):new T.Vector3(position.x,position.y,position.z)
     frameObject(target,[.37,1.3,1],site?.id==='field'?[campus.track[2]+42,32,campus.track[3]+42]:[190,88,175])
   }
   function zoom(factor){
     flight=null
+    reframe=null
     camera.position.sub(controls.target).divideScalar(factor).add(controls.target)
   }
   // 透明层、定位圈和悬浮标签不参与实体拾取。
   const ray=new T.Raycaster(),ground=new T.Plane(new T.Vector3(0,1,0),-roadSurface)
+  const pickSite=real && selectSite && sitePicker(campus)
+  const roofPositions=real && roofLabels(campus)
   const point=new T.Vector3(),nearest=new T.Vector3(),pickMap=new WeakMap()
   const segments=streets.map(pair=>new T.Line3(...pair.map(([x,z])=>new T.Vector3(x,roadSurface,z))))
   for(const {b,shell,decks,machines} of blocks){
@@ -441,20 +526,25 @@ export function createScene(host,state,select,cancelFlight,campus,inspect,select
       })
     }
     const hit=ray.intersectObjects(visible,false)[0]
+    if(pickSite && !state.selected && state.layers.buildings) {
+      const site=pickSite(ray.ray,hit?.distance)
+      if(site)return {site}
+    }
     if(hit)return pickMap.get(hit.object)
     if(state.selected||!state.layers.roads||!selectRoad||!ray.ray.intersectPlane(ground,point))return
     let min=roadWidth/2+3,road=-1
     segments.forEach((path,i)=>{
       const distance=path.closestPointToPoint(point,true,nearest).distanceTo(point)
-      if(distance<min){min=distance;road=i}
+      if(distance<min&&(!real||distance<campus.roadInfo[i].width/2+1.25)){min=distance;road=i}
     })
     if(road>=0)return {road}
   }
   function highlight(hit){
-    const prev=hovered?.b?.id
+    const prev=hovered?.b?.id || hovered?.site?.id
     hovered=hit
     canvas.style.cursor=hit?'pointer':''
-    if(hit?.b?.id!==prev)hover?.(hit?.b?.id||'')
+    const current=hit?.b?.id || hit?.site?.id
+    if(current!==prev)hover?.(current||'')
   }
   let pointer
   canvas.addEventListener('pointermove',e=>{if(!e.buttons&&e.pointerType!=='touch')pointer=e})
@@ -467,11 +557,12 @@ export function createScene(host,state,select,cancelFlight,campus,inspect,select
     highlight()
     if(!hit)return
     if(hit.road!=null)selectRoad(hit.road)
+    else if(hit.site)selectSite(hit.site.id)
     else if(state.selected!==hit.b.id)select(hit.b)
     else if(hit.dev&&state.layers.devices)inspect(hit.dev)
     else if(hit.floor)selectFloor(hit.floor)
   })
-  controls.addEventListener('start',()=>{flight=null;highlight();cancelFlight()})
+  controls.addEventListener('start',()=>{flight=null;reframe=null;highlight();cancelFlight()})
   resize();home(true)
   const observer=new ResizeObserver(resize);observer.observe(host)
   const pos=new T.Vector3(),white=new T.Color('#ffffff')
@@ -480,6 +571,10 @@ export function createScene(host,state,select,cancelFlight,campus,inspect,select
   function project(id,x,y,z,deck,building=false){
     const label=host.querySelector('[data-mark="'+id+'"]')
     if(!label)return
+    if(real && !state.detail && controls.getDistance()<281 && (building||label.classList.contains('map-poi'))){
+      label.hidden=true
+      return
+    }
     pos.set(x,y,z).project(camera)
     if(building&&overview){
       topOfCampus=Math.min(topOfCampus,(1-pos.y)*height/2)
@@ -497,7 +592,7 @@ export function createScene(host,state,select,cancelFlight,campus,inspect,select
     }
     label.hidden=pos.z>1||pos.z< -1||Math.abs(pos.x)>1.06||Math.abs(pos.y)>1.08
     if(label.hidden)return
-    const px=Math.round((1+pos.x)*width/2)
+    let px=Math.round((1+pos.x)*width/2)
     let py=Math.round((1-pos.y)*height/2)
     let half=(label.offsetWidth||86)/2
     const step=Math.max(compact?28:36,label.offsetHeight+5)
@@ -509,20 +604,24 @@ export function createScene(host,state,select,cancelFlight,campus,inspect,select
       label.style.setProperty('--leader',Math.max(0,extra)+'px')
       label.style.transform='translate('+(px+extra)+'px,'+py+'px) translateY(-50%)'
     }else if(building){
-      // 标签只在楼顶附近避让，同一区域空间不足时退成可点击的状态点。
+      // 南山楼群密集，先用短引线错开楼名，仍无空间再改用状态点。
       if(!label.classList.contains('compact-pin'))label.fullWidth=half
       half=label.fullWidth||half
       const {left,right}=padding()
       const anchor=py
       const fits=y=>y>step&&px-half>left+3&&px+half<width-right-3&&
         !occupied.some(p=>Math.abs(p.x-px)<p.half+half+5&&Math.abs(p.y-y)<step)
-      const candidate=[anchor-12,anchor-12-step].find(fits)
+      const anchorX=px
+      const spot=real && buildingLabel(px,py,half,step,occupied,{left,right,width,height,compact})
+      const candidate=real ? spot?.y : [anchor-12,anchor-12-step].find(fits)
+      if(spot)px=spot.x
       const small=candidate===undefined
       label.classList.toggle('compact-pin',small)
       if(small)half=8
       py=small?[anchor-3,anchor-3-step,anchor-3-2*step].find(fits):candidate
       if(py===undefined){label.hidden=true;return}
-      label.style.setProperty('--leader',(anchor-py)+'px')
+      label.style.setProperty('--leader',Math.hypot(anchor-py,px-anchorX)+'px')
+      if(real)label.style.setProperty('--tilt',Math.atan2(px-anchorX,anchor-py)+'rad')
       label.style.transform='translate('+px+'px,'+py+'px) translate(-50%,-100%)'
     }else{
       py-=14
@@ -566,7 +665,7 @@ export function createScene(host,state,select,cancelFlight,campus,inspect,select
     if(!inside)move(time)
     if(state.camera==='walker'&&walker){
       walkTarget.copy(walker.position)
-      walkTarget.y+=4
+      walkTarget.y+=4*personSize
       if(flight){
         flight.target.copy(walkTarget)
         flight.eye.copy(walkTarget).add(walkOffset)
@@ -582,13 +681,14 @@ export function createScene(host,state,select,cancelFlight,campus,inspect,select
       controls.target.lerpVectors(flight.origin,flight.target,t)
       if(t===1)flight=null
     }
-    const near=Math.max(2,Math.min(35,controls.getDistance()*.008))
+    const near=Math.max(real ? .16 : 2,Math.min(35,controls.getDistance()*.008))
     if(Math.abs(near-camera.near)>.3){
       camera.near=near
       camera.updateProjectionMatrix()
     }
     shift()
     controls.autoRotate=state.camera==='orbit'&&!flight
+    if(controls.autoRotate)reframe=null
     controls.update(dt);camera.updateMatrixWorld()
     if(pointer){highlight(pick(pointer));pointer=null}
     terrain.visible=!inside
@@ -622,6 +722,11 @@ export function createScene(host,state,select,cancelFlight,campus,inspect,select
     }
     fx.clear()
     occupied.length=0
+    if(real && !inside && state.layers.buildings){
+      const site=campus.places[state.activeSite || hovered?.site?.id]
+      if(site?.wing)fx.outline(site.wing,2.1)
+      if(state.activeSite && site)project('active-place',...location(site))
+    }
     // 相对于该屏幕的校园全景聚合楼名，复位后始终能重新查看各楼宇。
     const threshold=Math.min(homeRadius*1.26,(homeRadius+controls.maxDistance)/2)
     overview=!state.detail&&state.layers.buildings&&controls.getDistance()>threshold+1
@@ -634,7 +739,7 @@ export function createScene(host,state,select,cancelFlight,campus,inspect,select
       project('road-'+state.road,(x+u)/2,6,(z+v)/2)
     }
     for(const m of blocks){
-      const {b}=m,selected=state.selected===b.id
+      const {b,section}=m,selected=state.selected===b.id
       m.root.visible=state.layers.buildings&&(!state.selected||selected)
       m.open=state.motion?T.MathUtils.damp(m.open||0,+selected,5,dt):+selected
       if(!m.root.visible)continue
@@ -651,9 +756,10 @@ export function createScene(host,state,select,cancelFlight,campus,inspect,select
           c.material.color.set(color).lerp(white,over?.86:.32)
           c.material.emissive.set(over?'#227198':hot?'#125069':'#000000')
         }
-        if(over)fx.outline(b,3.9)
+        if(over&&!real)fx.outline(b,3.9)
         if(hot)fx.beacon(b.x,4,b.center,Math.hypot(b.w,b.d)*.62,color,time)
-        project(b.id,b.x,m.top+8,b.center,null,true)
+        const [x,,z]=real?anchor(campus,b.id):[b.x,0,b.center]
+        project(b.id,x,m.top+(real?2:8),z,null,true)
         continue
       }
       fx.stage.position.set(b.x,-3,b.center)
@@ -662,13 +768,13 @@ export function createScene(host,state,select,cancelFlight,campus,inspect,select
         deck.position.y=i*(level+(rise-level)*m.open)
         deck.visible=!inactive||!state.activeDevice
         dim(deck,inactive)
-        if(!state.floor)project('floor-'+(i+1),b.x,deck.position.y+3,b.center,b)
-        if(i+1===(state.floor||hovered?.floor))fx.outline(b,deck.position.y+2)
+        if(!state.floor)project('floor-'+(i+1),b.x,deck.position.y+3,b.center,section)
+        if(i+1===(state.floor||hovered?.floor))fx.outline(section,deck.position.y+2)
       })
       for(const {dev,deck,unit} of m.machines){
         unit.visible=state.layers.devices&&(!state.floor||state.floor===dev.floor)
         if(!unit.visible)continue
-        const x=b.x+dev.x,z=b.center+dev.z
+        const x=b.x+unit.position.x,z=b.center+unit.position.z
         if(dev.id===(state.activeDevice||hovered?.dev?.id)){
           fx.beacon(x,deck.position.y+3.41,z,dev.name==='新风机组'?12.8:9,statuses[dev.state],time)
         }
@@ -691,6 +797,17 @@ export function createScene(host,state,select,cancelFlight,campus,inspect,select
         }else project(site.id,...location(site))
       }
     }
+    if(real&&state.layers.labels&&state.layers.buildings&&!state.detail){
+      const pins=!overview&&roofPositions(camera,{...padding(),width,height,compact},occupied)
+      for(const label of host.querySelectorAll('[data-roof]')){
+        const spot=pins&&pins.get(label.dataset.roof)
+        if(label.hidden===!!spot)label.hidden=!spot
+        if(!spot)continue
+        const placement='translate('+spot.x+'px,'+spot.y+'px) translate(-50%,-100%)'
+        if(label.style.transform!==placement)label.style.transform=placement
+        label.style.visibility='visible'
+      }
+    }
     renderer.render(scene,camera)
   }
   render(performance.now())
@@ -700,7 +817,7 @@ export function createScene(host,state,select,cancelFlight,campus,inspect,select
     city.dispose()
     const textures=new Set()
     scene.traverse(obj=>{
-      if(obj.material?.map)textures.add(obj.material.map)
+      if(!obj.userData.kit&&obj.material?.map)textures.add(obj.material.map)
       obj.shadow?.dispose()
       if(!obj.userData.kit){
         obj.geometry?.dispose()
@@ -712,5 +829,5 @@ export function createScene(host,state,select,cancelFlight,campus,inspect,select
     kit?.dispose()
     renderer.dispose();canvas.remove()
   }
-  return {home,focus,zoom,resize,destroy,viewpoint,pan,floor,device,road,hotspot,focusPoint}
+  return {home,focus,exterior,zoom,resize,destroy,viewpoint,pan,floor,device,road,hotspot,focusPoint}
 }

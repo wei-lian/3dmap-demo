@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Box3, Group, Matrix4, Vector3 } from 'three'
-import { getCampus, roadWidth } from '../src/views/campus/campus-data.js'
+import { getCampus } from '../src/views/campus/campus-data.js'
+import { siteClearance } from '../src/views/campus/nanshan/grounds.js'
 import { landscape, createPedestrian } from '../src/views/campus/models.js'
 
 test('南山树阵使用两种镂空树冠，树干避让道路和建筑', () => {
@@ -16,11 +17,14 @@ test('南山树阵使用两种镂空树冠，树干避让道路和建筑', () =>
     assert.ok(crown.material.alphaTest > 0)
   }
   const trunks = scene.getObjectByName('树干与分枝')
+  const clearance=siteClearance(campus)
   const pose = new Matrix4(), p = new Vector3()
   for (let i = 0; i < trunks.count; i++) {
     trunks.getMatrixAt(i, pose)
     p.set(0, -.5, 0).applyMatrix4(pose)
-    for (const [[x, z], [u, v]] of campus.streets) {
+    assert.ok(clearance(p.x,p.z)>0)
+    for (const [j,[[x, z], [u, v]]] of campus.streets.entries()) {
+      const roadWidth=campus.roadInfo[j].width
       const dx = u - x, dz = v - z
       const t = Math.max(0, Math.min(1, ((p.x - x) * dx + (p.z - z) * dz) / (dx * dx + dz * dz)))
       assert.ok(Math.hypot(p.x - x - t * dx, p.z - z - t * dz) > roadWidth / 2)

@@ -9,7 +9,7 @@ export function guideDistrict(campus) {
   const edges = campus.edges.slice()
   const sites = campus.sites.slice()
   const places = { ...campus.places }
-  const tours = { ...itineraries, river: {
+  const tours = { ...(campus.tours ?? itineraries), river: {
     name: '出校临水', stops: ['gate', 'tea', 'bridge', 'riverside', 'gate']
   }}
   let from = 'gate'
