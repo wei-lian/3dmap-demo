@@ -38,16 +38,24 @@ function collect(doc,key,visit){
 }
 function compact(doc){
   const view=collect(doc,'bufferViews')
-  const data=collect(doc,'accessors',a=>a.bufferView=view(a.bufferView))
+  const data=collect(doc,'accessors',a=>{
+    if(a.bufferView!=null)a.bufferView=view(a.bufferView)
+    // Blender 会只保存发生变化的裙摆顶点，稀疏索引和值是两个单独的数据区。
+    if(a.sparse)for(const part of [a.sparse.indices,a.sparse.values])part.bufferView=view(part.bufferView)
+  })
   const image=collect(doc,'images',i=>i.bufferView=view(i.bufferView))
   const texture=collect(doc,'textures',t=>t.source=image(t.source))
   const mat=collect(doc,'materials',m=>{
-    const map=m.pbrMetallicRoughness?.baseColorTexture
-    if(map)map.index=texture(map.index)
+    const surface=m.pbrMetallicRoughness
+    for(const map of [surface?.baseColorTexture,surface?.metallicRoughnessTexture,
+      m.normalTexture,m.occlusionTexture,m.emissiveTexture]){
+      if(map)map.index=texture(map.index)
+    }
   })
   const mesh=collect(doc,'meshes',m=>{
     for(const p of m.primitives){
       for(const key in p.attributes)p.attributes[key]=data(p.attributes[key])
+      for(const morph of p.targets||[])for(const key in morph)morph[key]=data(morph[key])
       p.indices=data(p.indices)
       p.material=mat(p.material)
     }
@@ -89,7 +97,7 @@ function pack(doc,bin){
   return file
 }
 
-// 保留待机、走路和挥手动作。未选的衣服连同纹理从文件中剔除，普通查看器也不会叠穿。
+// 保留动作及随迈步变形的裙摆。未选的衣服连同纹理从文件中剔除，普通查看器也不会叠穿。
 export function dressKit(source,options){
   const look=normalizeLook(options)
   const {doc,bin}=unpack(source)
@@ -97,7 +105,7 @@ export function dressKit(source,options){
   doc.nodes=doc.nodes.filter((n,i)=>{
     if(!wears(n.extras,look))return false
     nodes.set(i,nodes.size)
-    if(n.extras?.uniform)delete n.scale
+    if(n.extras?.uniform||n.extras?.accessory)delete n.scale
     return true
   })
   const remap=indices=>indices.filter(i=>nodes.has(i)).map(i=>nodes.get(i))

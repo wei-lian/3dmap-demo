@@ -10,10 +10,13 @@ from PIL import Image
 from sources import Library, prepare
 from profiles import PROFILES, CLOTHING
 from rig import Rig
-from fit import comb, hide_undersleeve
+from fit import comb, hide_undersleeve, shape_brows, lapel_clearance
+from expression import expression
 from glb import Kit
 from accessories import make_accessories
+from lanyard import make_pass
 from tailoring import exposed_skin, clothing, hair, detail, encode
+from textiles import weave
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -29,6 +32,7 @@ def build(lib, person, destination):
     brows = 'eyebrow%03d' % person.brow
     eyes = rig.pose(lib.part('high-poly', base), 'head')
     brow = rig.pose(lib.part(brows, base), 'head')
+    shape_brows(brow,rig)
     lashes = rig.pose(lib.part('eyelashes01', base), 'head')
 
     # Split into one common surface and only the cuffs/forearms/neck required for each style.
@@ -43,8 +47,9 @@ def build(lib, person, destination):
         show = (upper_body & ~garment.hide)[faces[:, :, 0]].any(1)
         combos[show] |= 1 << i
     base = rig.pose(base)
+    expression(base,rig)
     hide_undersleeve(base, combos, rig)
-    skin_atlas = exposed_skin(lib, base, faces[combos != 0], person)
+    skin_atlas = exposed_skin(lib, base, faces[combos != 0], person, rig)
     skin = kit.material('Complexion', skin_atlas, rough=.64)
     normals = base.vertex_normals()
     for combo in np.unique(combos):
@@ -54,15 +59,20 @@ def build(lib, person, destination):
         kit.surface('Skin' + str(combo), base, skin, triangles=faces[combos == combo],
                     uniform=' '.join(styles) if len(styles) < len(garments) else '', normals=normals)
     kit.surface('Iris', eyes, kit.material('Eyes', detail(lib, 'brown', 512), rough=.22, alpha=.45))
-    kit.surface('Brows', brow, kit.material('Brows', detail(lib, brows, 256), alpha=.255, double=True))
+    kit.surface('Brows', brow, kit.material('Brows', detail(lib, brows, 512), alpha=.196, double=True))
     kit.surface('Lashes', lashes, kit.material('Lashes', detail(lib, 'eyelashes01', 256), alpha=.4, double=True))
     kit.surface('Hair', hairdo, kit.material('Hair', hair(lib, person), rough=.68, alpha=.32, double=True))
     trainers = lib.image('shoes05').resize((512, 512), Image.Resampling.LANCZOS)
     kit.surface('Trainers', shoes, kit.material('Trainers', encode(trainers), double=True))
     for name, garment in garments.items():
-        textile = kit.material('Fabric_' + name, clothing(lib, name, person), double=True)
-        kit.surface('Clothing_' + name, rig.pose(garment), textile, uniform=name)
+        garment=rig.pose(garment)
+        if name=='coat':lapel_clearance(garment,rig)
+        textile=kit.material('Fabric_'+name,clothing(lib,name,person,garment),double=True,
+                             rough={'tee':.83,'knit':.712,'coat':.775}[name])
+        kit.thread(textile,name,encode(weave(name),quality=94))
+        kit.surface('Clothing_'+name,garment,textile,uniform=name)
     make_accessories(kit, rig, hairdo)
+    make_pass(kit,rig,garments)
     kit.write(destination / (person.key + '.glb'))
 
 

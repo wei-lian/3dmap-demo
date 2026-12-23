@@ -167,6 +167,7 @@ class Rig:
         self.joints = {k: self.world(v) for k, v in self.joints.items()}
         self.eye = self.world(self.eye)
         self.stride = round(person.height * .748, 4)
+        self.run_stride = round(person.height * 1.071, 4)
 
     def bind_shoes(self):
         # Keep soles rigid. Only the sock above the ankle follows the lower leg.

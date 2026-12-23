@@ -13,7 +13,7 @@ import { trailSurface, garden } from '../../src/views/campus/nanshan/garden.js'
 
 const campus = getCampus('nanshan')
 const centers=Object.fromEntries(campus.buildings.map(b=>[b.id,[b.x,b.center]]))
-const source={centers,origin:point(0,0),gateArc,unit:campus.unit,turf:campus.turf,wings:campus.wings}
+const source={centers,origin:point(0,0),gateArc,unit:campus.unit,turf:campus.turf,wings:campus.wings,entries:campus.entries}
 if (process.argv[3]==='campus-sample') {
   writeFileSync(process.argv[2],JSON.stringify(source))
   process.exit(0)

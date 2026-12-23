@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { randomStream } from '../district-layout.js'
 import { turf } from './grounds.js'
+import { paneCoordinates, windowMaterials } from './glazing.js'
 
 // 校内石材与树冠共用两张程序纹理。周期采样加上缩小过滤，远景看不到突兀的拼接缝。
 function grain(foliage) {
@@ -86,6 +87,7 @@ function finishCrown(geometry){
 
 // 进入南山时只处理一次原型。全校共享材质，三角面、拾取范围和绘制批次保持不变。
 export function campusFinishes(assets) {
+  const panes=windowMaterials()
   const masonry=new T.MeshLambertMaterial({map:grain(false),vertexColors:true})
   const leaves=new T.MeshLambertMaterial({map:grain(true),vertexColors:true})
   leaves.color.setRGB(1.43,1.26,1.08)
@@ -95,17 +97,23 @@ export function campusFinishes(assets) {
     if(!plant&&!facade)continue
     for(const part of parts){
       const {geometry,role}=part
-      if(role!=='stone'&&role!=='glass')continue
-      if(plant)finishCrown(geometry)
-      else finishFacade(geometry,role==='stone')
-      if(role==='stone')part.finish=plant?leaves:masonry
+      if(role==='stone'){
+        if(plant)finishCrown(geometry)
+        else finishFacade(geometry,true)
+        part.finish=plant?leaves:masonry
+      }else if(facade&&(role==='glass'||role==='light')){
+        if(role==='glass')finishFacade(geometry,false)
+        paneCoordinates(geometry)
+        part.finish=panes[role]
+      }
     }
   }
   function dispose(){
+    panes.dispose()
     for(const material of [masonry,leaves]){
       material.map.dispose()
       material.dispose()
     }
   }
-  return {masonry,dispose}
+  return {masonry,daylight:panes.daylight,dispose}
 }

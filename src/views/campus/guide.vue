@@ -1,7 +1,7 @@
 <script setup>
 import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
-import { useRoute } from 'vue-router'
-import { Search, X, ArrowUpDown, Play, Pause, RotateCcw, Route, Map, Landmark, LocateFixed, ChevronRight, MapPin, Sun, Moon, Store, BusFront, Package, PencilLine } from 'lucide-vue-next'
+import { useRoute, useRouter } from 'vue-router'
+import { Search, X, ArrowUpDown, Play, Pause, RotateCcw, Route, Map, Landmark, LocateFixed, ChevronRight, MapPin, Sun, Moon, Store, BusFront, Package, PencilLine, Footprints } from 'lucide-vue-next'
 import MapShell from './map-shell.vue'
 import Illustration from './illustration.vue'
 import GuideDetail from './guide-detail.vue'
@@ -22,7 +22,8 @@ import { streetIndex, matchStreets, roadTypes } from './navigation/streets.js'
 import { paperStreets } from './navigation/labels.js'
 import { useStreetRoute } from './navigation/use-street-route.js'
 
-const grounds = getCampus(useRoute().query.campus)
+const route=useRoute(), router=useRouter()
+const grounds = getCampus(route.query.campus)
 const nanshan=!!grounds.wings
 const campus = guideDistrict(grounds)
 const roads=streetIndex(grounds),roadNames=ref(true),street=ref('')
@@ -178,6 +179,13 @@ function dismiss() {
   close()
 }
 function explore(id) { if (!map.dragged()) select(id) }
+function continue3D(){
+  if(hasOutside.value||done.value)return
+  pause()
+  const ids=[...via.value,lastStop.value]
+  const start=[world.value.x,world.value.z]
+  router.push({name:'campus',query:{year:route.query.year,campus:'nanshan',walk:ids.join(','),start:start.join(',')}})
+}
 function openRoute() {
   dismiss()
   shell.value.folded = false
@@ -379,6 +387,7 @@ onBeforeUnmount(()=>{ pause();window.removeEventListener('keydown',key) })
         <button title="切换播放速度" @click="speed=speed===4?1:speed*2">{{speed}}×</button>
       </div>
 
+      <button v-if="nanshan&&!hasOutside&&!done" class="walking-link" @click="continue3D"><Footprints/>{{distance?'在 3D 中继续行走':'在 3D 中自动行走'}}<ChevronRight/></button>
       <div class="row tours">
         <select aria-label="预设导览" v-model="tour"><option v-for="(item,key) in tours" :key="key" :value="key">{{item.name}}</option></select>
         <button class="tour-play" @click="startTour(tour)"><Route/>自动导览</button>
@@ -506,6 +515,9 @@ onBeforeUnmount(()=>{ pause();window.removeEventListener('keydown',key) })
   .trip {margin:17px 0 13px}
   .trip b {font-size:clamp(22px,1.5vw,29px);color:var(--tint)}
   .actions {display:flex;gap:8px}
+  .walking-link{display:flex;align-items:center;gap:8px;width:100%;border:1px solid var(--tint);color:var(--tint);
+    font-weight:600;min-height:40px;margin-top:9px;border-radius:10px}
+  .walking-link svg{width:16px}
   .actions button:not(.primary) {flex:0 0 39px;border:1px solid var(--rim);border-radius:9px}
   .tour-play {width:100%;padding:10px 0;margin-top:9px;background:#f6edd6;color:#905028;border-radius:8px}
   .stops {padding:0;list-style:none;margin:13px 0 0}

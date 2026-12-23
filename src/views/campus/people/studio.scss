@@ -34,7 +34,7 @@
   }
   .studio-roster,.studio-choices{display:flex;flex-direction:column;justify-content:center;z-index:1}
   .studio-grid{
-    display:grid;grid-template-columns:1fr 1fr;grid-template-rows:repeat(3,minmax(0,1fr)) minmax(50px,.5fr);
+    display:grid;grid-template-columns:1fr 1fr;grid-template-rows:repeat(4,minmax(0,1fr));
     gap:clamp(9px,1.55vh,16px);max-height:100%;min-height:0;height:clamp(450px,66vh,630px);
     button{position:relative;border-radius:13px;overflow:hidden;border:1px solid #659cbd60;background-color:#0f3051}
     img{width:100%;height:100%;object-fit:cover;object-position:center 30%;transition:transform .22s}
@@ -46,11 +46,18 @@
       background:#79f4ff;border-radius:50%;color:#08334f}
     i svg{width:14px;height:14px;stroke-width:3.2}
     button[aria-pressed=true]{box-shadow:0 0 0 2px #6eeaff,0 0 25px #38dcff3a;border-color:var(--aqua)}
-    .studio-mascot{grid-column:1/-1;justify-content:flex-start;gap:10px;padding-right:20px}
-    .studio-mascot img{width:auto;height:100%;aspect-ratio:1.1;object-position:center 32%;flex:none}
-    .studio-mascot span{position:static;background:none;padding:0}
+    .studio-guest{background:linear-gradient(130deg,#685039,#263654)}
+    .studio-guest img{object-position:center 25%}
   }
-  .studio-scene{position:relative;min-width:0;isolation:isolate}
+  .studio-poet{
+    padding:clamp(12px,2vh,24px) 20px;border-block:1px solid #ffdfad40;color:#ffe2b0;
+    background:linear-gradient(110deg,#ffc36710,transparent);
+    h4{display:flex;gap:6px;align-items:center;font-size:14px;font-weight:500}
+    h4 svg{width:18px}
+    p{font:500 clamp(18px,2.6vh,26px)/1.75 "STKaiti","KaiTi",serif;color:#fff8eb;letter-spacing:.1em;margin:14px 0}
+    small{color:var(--muted)}
+  }
+  .studio-scene{position:relative;min-width:0;isolation:isolate;container-type:inline-size}
   .studio-preview{position:absolute;inset:-1% 0 6%}
   .studio-preview canvas{cursor:grab;display:block;touch-action:none}
   .studio-preview canvas:active{cursor:grabbing}
@@ -72,9 +79,23 @@
     span,button{display:flex;align-items:center;gap:6px;font-size:13px}
     span{color:var(--muted);margin-right:7px}
     span svg{width:17px}
-    button{padding:8px;background:#061d36b0;border:1px solid var(--frame)}
+    button{padding:8px;background:#061d36d9;border:1px solid var(--frame)}
+    button[aria-pressed=true]{color:#dbfaff;background:#125684;border-color:#78dff5}
+    button:hover{border-color:var(--aqua)}
+    .studio-framing,.studio-angles{display:flex;gap:3px}
+    .studio-framing svg{width:15px;height:15px}
   }
-  .studio-choices{gap:clamp(18px,3.4vh,38px)}
+  .studio-choices{gap:clamp(12px,2.1vh,25px)}
+  .studio-choices:has(.studio-forms){gap:clamp(8px,1.66vh,19px)}
+  .studio-forms h4{display:none}
+  .studio-forms button{height:38px}
+  .studio-rotate .studio-view{font-size:13px;padding:8px 10px}
+  @container(max-width:510px){.studio-rotate span{display:none}}
+  @container(max-width:405px){.studio-framing button svg{display:none}}
+  @container(max-width:344px){
+    .studio-rotate button,.studio-rotate .studio-view{font-size:12px;padding:7px 4px}
+    .studio-rotate{gap:5px}
+  }
   .studio-id{position:relative;padding-bottom:clamp(10px,2.4vh,26px);border-bottom:1px solid var(--frame);
     div,p{display:flex;align-items:center;gap:12px}
     h3{font-size:clamp(27px,3.7vh,36px);font-weight:600;letter-spacing:.09em}
@@ -89,7 +110,13 @@
     button{height:45px;border:1px solid var(--frame);background:#729ad117;font-size:13px;color:#c4ddf1;gap:6px}
     button[aria-pressed=true]{border-color:#63deff;background:#13577e;box-shadow:inset 0 0 12px #70dfff1f;color:#fff}
     button:hover{color:var(--aqua);border-color:#63bded}
-    .studio-acts{grid-template-columns:repeat(3,minmax(0,1fr)) 38px}
+    .studio-accessories{grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
+    .studio-accessories button{gap:3px;font-size:12px}
+    .studio-accessories button svg{width:15px}
+    .studio-acts{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+    .studio-acts.is-guest{grid-template-columns:repeat(4,minmax(0,1fr))}
+    .studio-acts button{height:37px}
+    .studio-acts button:last-child{background:#0b2a4b}
     .studio-clothes button{flex-direction:column;height:clamp(65px,10vh,101px);gap:5px;white-space:nowrap}
     .studio-clothes img{width:52%;height:56%;object-fit:contain;filter:drop-shadow(0 2px 4px #031e3b8a)}
     .studio-clothes button[aria-pressed=true]{
@@ -105,13 +132,14 @@
     .studio-layout{grid-template-columns:minmax(170px,22%) minmax(0,1fr) 260px;gap:1.2%}
     .studio-style button{font-size:12px;gap:4px}
     .studio-grid{height:min(60vh,520px)}
-    .studio-grid .studio-mascot small{display:none}
     .studio-rotate span{display:none}
-    .studio-choices{gap:22px}
+    .studio-choices{gap:15px}
   }
   @media(max-height:715px) and (min-width:821px){
     width:97vw;height:97dvh;
-    .studio-frame{min-height:552px}
+    .studio-frame{min-height:582px}
+    .studio-style .studio-acts button{height:32px}
+    .studio-forms button{height:32px}
     .studio-top{height:54px}
     .studio-layout{padding-block:1.2% 1.6%}
     .studio-choices{gap:14px}
@@ -121,7 +149,8 @@
   }
   @media(max-width:820px){
     width:100vw;height:100dvh;border-radius:0;
-    .studio-frame{min-height:750px;border:none}
+    .studio-frame{min-height:762px;border:none}
+    .studio-frame:has(.studio-forms){min-height:787px}
     .studio-top{height:56px;gap:11px;padding:0 4%}
     .studio-top h2{font-size:16px;gap:7px}
     .studio-top h2 svg{width:18px}
@@ -133,13 +162,18 @@
       button{flex:1;height:100%;border-radius:8px}
       span{font-size:11px;padding:10px 0 3px}
       i{width:13px;height:13px;top:2px;right:2px}i svg{width:10px}
-      .studio-mascot{justify-content:center;padding:0}
-      .studio-mascot img{width:100%;height:100%;object-fit:cover}
-      .studio-mascot span{position:absolute;padding:10px 0 3px;background:linear-gradient(transparent,#03172ce8)}
+      .studio-guest img{object-position:center}
     }
     .studio-preview{inset:-1% 2% 0}
-    .studio-rotate{right:0;left:auto;bottom:6px;transform:none;flex-direction:column}
-    .studio-rotate button{padding:7px;font-size:0;gap:0}
+    .studio-rotate{
+      inset:0 0 5px;transform:none;justify-content:space-between;align-items:end;pointer-events:none;
+      .studio-framing,.studio-angles{flex-direction:column;gap:5px}
+      button,.studio-view{width:40px;min-height:33px;padding:5px 0;font-size:12px;pointer-events:auto}
+      .studio-framing svg{display:none}
+      .studio-reset{position:absolute;top:4px;right:0;width:33px;border-radius:50%}
+    }
+    .studio-forms h4{display:flex}
+    .studio-choices:has(.studio-forms){gap:8px}
     .studio-prev,.studio-next{top:39%;width:32px;height:32px}
     .studio-prev{left:0}.studio-next{right:0}
     .studio-choices{gap:10px;width:100%;max-width:520px;margin:auto}
@@ -148,14 +182,21 @@
     .studio-id h3{font-size:21px;letter-spacing:.02em}
     .studio-id span{font-size:11px;padding:3px 5px}
     .studio-id p{font-size:12px;margin:0}
+    .studio-poet{padding:8px 13px;display:grid;grid-template-columns:auto 1fr;align-items:center;gap:3px 8px}
+    .studio-poet p{margin:0;font-size:15px;line-height:1.5;grid-row:1/3;grid-column:2;text-align:right}
+    .studio-poet h4,.studio-poet small{font-size:11px}
+    .studio-poet h4 svg{display:none}
     .studio-style{display:flex;align-items:center}
     .studio-style h4{font-size:12px;margin:0;white-space:nowrap;min-width:60px;gap:4px}
     .studio-style h4 svg{display:none}
     .studio-style>div{flex:1;gap:5px}
     .studio-style button{height:39px;font-size:12px;letter-spacing:0;gap:3px;border-radius:8px}
     .studio-style button svg{width:15px;height:15px}
+    .studio-style .studio-acts button{height:33px}
+    .studio-style .studio-acts{gap:4px}
     .studio-style .studio-clothes button{flex-direction:row;height:41px;gap:4px}
     .studio-style .studio-clothes img{width:22px;height:24px}
+    .studio-style:has(.studio-clothes) h4{display:none}
     .studio-apply{font-size:15px;min-height:44px;margin:2px 0}
   }
   @media(max-width:370px){
@@ -166,6 +207,15 @@
     .studio-grid span{font-size:10px}
     .studio-id h3{font-size:19px}
   }
-  @media(max-width:339px){.studio-style .studio-clothes img{display:none}}
+  @media(max-width:820px) and (max-height:786px){
+    .studio-frame,.studio-frame:has(.studio-forms){min-height:680px}
+    .studio-top{height:48px}
+    .studio-layout{grid-template-rows:auto minmax(232px,1fr) auto;gap:7px;padding-block:9px}
+    .studio-grid{height:58px}
+    .studio-choices,.studio-choices:has(.studio-forms){gap:7px}
+    .studio-id{padding-bottom:6px}
+    .studio-prev,.studio-next{top:35%}
+  }
+  @media(max-width:359px){.studio-style .studio-clothes img{display:none}}
   @media(prefers-reduced-motion:reduce){button,.studio-grid img{transition:none}}
 }

@@ -402,7 +402,7 @@ export function createScene(host,state,select,cancelFlight,campus,inspect,select
     flight=reframe=down=pointer=null
     highlight()
     if(signLocations.length){
-      signs??=wayfindingSigns(scene,walkingSurface,signLocations)
+      signs??=wayfindingSigns(scene,walkingSurface,signLocations,kit&&campus)
       signs.visible=true
     }
     roaming=next

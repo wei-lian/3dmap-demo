@@ -1,5 +1,9 @@
 {
-  "files": [],
+  "files": [
+    "assets/blue-guide/reference.png",
+    "assets/blue-guide/01-turnaround_v005.png",
+    "assets/blue-guide/02-character_v005.png"
+  ],
   "complete_reviewed": false,
   "note": "Relative paths resolve from this project. Declare every external simulation cache, GN bake, sequence/UDIM tile, linked asset and sound dependency here. No wildcard entries."
 }

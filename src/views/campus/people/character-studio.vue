@@ -3,9 +3,10 @@ import { computed, inject, onBeforeUnmount, onMounted, reactive, ref, watch } fr
 import {
   X, ChevronLeft, ChevronRight, Check, UserRound, UsersRound, Shirt, Glasses,
   Headphones, Ban, RotateCcw, Rotate3D, ScanFace, Fullscreen, Pause, Play, Download,
-  ChevronsRight, PersonStanding, Footprints, Hand, FileBox, Archive, RefreshCw
+  ChevronsRight, PersonStanding, Footprints, Hand, FileBox, Archive, RefreshCw,
+  Star, Ribbon, HeartHandshake, Rabbit, IdCard, BookOpen, Smile
 } from 'lucide-vue-next'
-import { people, exportChoices, personFor, wardrobe, remember, outfitsFor, accessories } from './roster.js'
+import { people, exportChoices, personFor, wardrobe, remember, outfitsFor, accessoriesFor, whales, isWhale, characters } from './roster.js'
 import { portrait } from './sources.js'
 
 defineProps({applyLabel:{type:String,default:'选用角色'}})
@@ -18,10 +19,22 @@ const previews=import.meta.glob('../assets/outfits/*.webp',{eager:true,import:'d
 const garment=id=>previews['../assets/outfits/'+state.active+'-'+id+'.webp']
 const motion=inject('motion')
 const modal=ref(),preview=ref(),busy=ref(true),error=ref('')
-const zoomed=ref(false),playing=ref(motion.enabled.value),action=ref('Idle')
+const focus=ref('full'),playing=ref(motion.enabled.value),action=ref('Idle')
 const exporting=ref(''),exportMenu=ref(false),message=ref('')
-const accessoryIcons={none:Ban,glasses:Glasses,audio:Headphones}
-const actions=[['Idle','站立',PersonStanding],['Walk','行走',Footprints],['Wave','挥手',Hand]]
+const accessoryIcons={none:Ban,glasses:Glasses,audio:Headphones,star:Star,bow:Ribbon,badge:IdCard}
+const regularActions=[['Idle','站立',PersonStanding],['Walk','行走',Footprints],['Run','跑步',Rabbit],
+  ['Wave','挥手',Hand],['Bow','鞠躬',HeartHandshake]]
+const actions=computed(()=>current.value.guest?[...regularActions.slice(0,2),['Nod','点头',Smile]]:regularActions)
+const count=characters.reduce((n,p)=>n+Object.keys(outfitsFor(p.id)).length,0)
+const views=[['正面',0],['侧面',Math.PI/2],['背面',Math.PI]]
+const activeView=ref('')
+const accessories=computed(()=>accessoriesFor(state.active))
+const chosen=p=>p.form?isWhale(state.active):state.active===p.id
+const pickId=p=>p.form?state.whale:p.id
+function face(name,angle){
+  activeView.value=name
+  studio?.view(angle)
+}
 let studio,disposed=false,order=0,job
 
 // 连续快速换人时只接收最后一次选择，弹框关闭即取消未完成的加载。
@@ -37,11 +50,12 @@ async function select(){
         error.value='3D 预览已中断，请重试'
         studio?.destroy()
         studio=null
-      })
+        activeView.value=''
+      },()=>{activeView.value=''})
     }
     studio.play(playing.value)
     studio.action(action.value)
-    studio.zoom(Number(zoomed.value),false)
+    studio.focus(focus.value,false)
     await studio.select({...look.value})
   }catch(e){
     if(!disposed&&e.name!=='AbortError'&&seq===order)error.value='角色预览加载失败'
@@ -52,10 +66,13 @@ function choose(id){
   exportMenu.value=false
   message.value=''
   state.active=id
+  if(isWhale(id))state.whale=id
+  if(!actions.value.some(([clip])=>clip===action.value))action.value='Idle'
 }
 function step(delta){
-  const index=people.findIndex(p=>p.id===state.active)
-  choose(people[(index+delta+people.length)%people.length].id)
+  const index=people.findIndex(chosen)
+  const p=people[(index+delta+people.length)%people.length]
+  choose(pickId(p))
 }
 function keys(e){
   if(e.ctrlKey||e.metaKey||e.altKey)return
@@ -70,9 +87,14 @@ function animate(name){
   studio?.action(name)
   playing.value=true
 }
-function zoom(){
-  zoomed.value=!zoomed.value
-  studio?.zoom(Number(zoomed.value),motion.enabled.value)
+function frame(mode){
+  focus.value=mode
+  studio?.focus(mode,motion.enabled.value)
+}
+function reset(){
+  activeView.value=''
+  frame('full')
+  studio?.reset()
 }
 function apply(){
   remember(state)
@@ -132,9 +154,11 @@ onBeforeUnmount(()=>{
           <button v-else :aria-expanded="exportMenu" @click="exportMenu=!exportMenu"><Download/>导出模型</button>
           <div v-if="exportMenu" class="studio-download">
             <button @click="save('single')"><FileBox/>当前造型 <small>GLB</small></button>
-            <button @click="save('outfits')"><Shirt/>当前角色 3 套服装 <small>ZIP</small></button>
+            <button v-if="!current.guest" @click="save('outfits')"><Shirt/>当前角色 3 套服装 <small>ZIP</small></button>
             <button @click="save('all')"><Archive/>三男三女共 6 人 <small>ZIP</small></button>
             <button @click="save('wardrobes')"><Archive/>六人全套 18 款 <small>ZIP</small></button>
+            <button @click="save('whales')"><Archive/>小蓝鲸三形态 9 款 <small>ZIP</small></button>
+            <button @click="save('collection')"><Archive/>全角色 {{count}} 款 <small>ZIP</small></button>
           </div>
         </div>
         <button class="studio-close" aria-label="关闭选角" @click="$emit('close')"><X/></button>
@@ -142,18 +166,17 @@ onBeforeUnmount(()=>{
       <div class="studio-layout">
         <section class="studio-roster" aria-label="可用角色">
           <div class="studio-grid">
-            <button v-for="p in people" :key="p.id" :aria-pressed="state.active===p.id" :disabled="!!exporting"
-              :class="{'studio-mascot':!p.gender}" :aria-label="'选择'+p.name" @click="choose(p.id)">
-              <img :src="portrait(p.id)" alt="" draggable="false"/>
+            <button v-for="p in people" :key="p.id" :aria-pressed="chosen(p)" :disabled="!!exporting"
+              :class="{'studio-guest':p.guest}" :aria-label="'选择'+p.name" @click="choose(pickId(p))">
+              <img :src="portrait(pickId(p))" alt="" draggable="false"/>
               <span>{{p.name}}</span>
-              <small v-if="!p.gender">{{p.group}}</small>
-              <i v-if="state.active===p.id"><Check/></i>
+              <i v-if="chosen(p)"><Check/></i>
             </button>
           </div>
         </section>
         <section class="studio-scene" aria-label="3D 角色预览">
           <div class="studio-grid-lines"></div>
-          <div ref="preview" class="studio-preview" :aria-busy="busy"></div>
+          <div ref="preview" class="studio-preview" title="拖动旋转，滚轮或双指缩放，双击恢复取景" :aria-busy="busy"></div>
           <div class="studio-pending" v-if="busy||error" role="status">
             <img :src="portrait(state.active)" alt=""/>{{error||'正在加载角色…'}}
             <button v-if="error" @click="select"><RefreshCw/>重试</button>
@@ -161,19 +184,39 @@ onBeforeUnmount(()=>{
           <button aria-label="上一个角色" class="studio-prev" @click="step(-1)"><ChevronLeft/></button>
           <button aria-label="下一个角色" class="studio-next" @click="step(1)"><ChevronRight/></button>
           <div class="studio-rotate">
-            <span><Rotate3D/>拖动旋转</span>
-            <button @click="zoom"><Fullscreen v-if="zoomed"/><ScanFace v-else/>{{zoomed?'全身':'近看'}}</button>
-            <button aria-label="查看背面" title="正背面切换" @click="studio?.turn(Math.PI)"><Rotate3D/></button>
-            <button aria-label="角色复位" title="角色复位" @click="studio?.reset()"><RotateCcw/></button>
+            <span><Rotate3D/>拖动旋转 · 滚轮缩放</span>
+            <div class="studio-framing">
+              <button :aria-pressed="focus==='full'" @click="frame('full')"><Fullscreen/>全身</button>
+              <button :aria-pressed="focus==='face'" @click="frame('face')"><ScanFace/>近看</button>
+              <button :aria-pressed="focus==='cloth'" @click="frame('cloth')"><Shirt/>衣纹</button>
+            </div>
+            <div class="studio-angles">
+              <button v-for="[name,angle] in views" :key="name" class="studio-view" :aria-label="'查看'+name"
+                :aria-pressed="activeView===name" @click="face(name,angle)">{{name}}</button>
+            </div>
+            <button class="studio-reset" aria-label="角色复位" title="角色复位" @click="reset"><RotateCcw/></button>
           </div>
         </section>
         <section class="studio-choices">
           <div class="studio-id" aria-live="polite">
             <div><h3>{{current.name}}</h3><span>{{current.group}}</span></div>
             <p v-if="current.gender">{{current.gender}}<b></b>{{current.height}} cm<b></b>{{current.hair}}</p>
-            <p v-else>蓝鲸帽<b></b>浅蓝长发<b></b>黄领巾</p>
+            <p v-else-if="current.guest">字务观<b></b>号放翁<b></b>越州山阴人</p>
+            <p v-else>{{current.form}}<b></b>{{current.hair}}<b></b>鲸鱼帽</p>
           </div>
-          <div class="studio-style">
+          <div v-if="current.form" class="studio-style studio-forms">
+            <h4><UsersRound/>形态</h4>
+            <div>
+              <button v-for="p in whales" :key="p.id" :aria-pressed="p.id===state.active"
+                :disabled="!!exporting" @click="choose(p.id)">{{p.form}}</button>
+            </div>
+          </div>
+          <section v-if="current.guest" class="studio-poet">
+            <h4><BookOpen/>《冬夜读书示子聿》</h4>
+            <p>纸上得来终觉浅，<br>绝知此事要躬行。</p>
+            <small>竹笠 · 交领长衫 · 持书漫游</small>
+          </section>
+          <div v-else class="studio-style">
             <h4><Shirt/>服装</h4>
             <div class="studio-clothes">
               <button v-for="(name,id) in suit" :key="id" :aria-pressed="look.outfit===id" :disabled="!!exporting"
@@ -182,9 +225,9 @@ onBeforeUnmount(()=>{
               </button>
             </div>
           </div>
-          <div v-if="current.gender" class="studio-style">
+          <div v-if="!current.guest" class="studio-style">
             <h4><Glasses/>配饰</h4>
-            <div>
+            <div :class="{'studio-accessories':current.gender}">
               <button v-for="(name,id) in accessories" :key="id" :aria-pressed="look.accessory===id" :disabled="!!exporting"
                 @click="look.accessory=id">
                 <component :is="accessoryIcons[id]"/>{{name}}
@@ -193,7 +236,7 @@ onBeforeUnmount(()=>{
           </div>
           <div class="studio-style">
             <h4><UserRound/>动作预览</h4>
-            <div class="studio-acts">
+            <div class="studio-acts" :class="{'is-guest':current.guest}">
               <button v-for="[id,name,icon] in actions" :key="id" :aria-pressed="action===id" @click="animate(id)">
                 <component :is="icon"/>{{name}}
               </button>

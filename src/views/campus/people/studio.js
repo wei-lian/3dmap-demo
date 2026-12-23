@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { bindPreviewInput } from './preview-input.js'
 import { createActor } from './actor.js'
 import { personFor } from './roster.js'
 
@@ -27,7 +28,7 @@ function turntable(){
   return group
 }
 
-export function createStudio(host,onLoss){
+export function createStudio(host,onLoss,onRotate){
   const renderer=new T.WebGLRenderer({alpha:true,antialias:true,powerPreference:'low-power'})
   const camera=new T.PerspectiveCamera(24,1,.04,32),scene=new T.Scene()
   const stage=turntable()
@@ -45,7 +46,8 @@ export function createStudio(host,onLoss){
   canvas.setAttribute('aria-hidden','true')
   canvas.addEventListener('webglcontextlost',onLoss)
   let actor,controller,disposed=false,frame=0,last=0,yaw=.22,tilt=.045,zoom=0,wantedZoom=0
-  let playing=true,motion='Idle',height=1.8,look,drag
+  let fabric=0,wantedFabric=0
+  let playing=true,motion='Idle',height=1.8,look
 
   function draw(now){
     frame=0
@@ -55,16 +57,26 @@ export function createStudio(host,onLoss){
     if(playing)actor?.tick(dt)
     zoom=T.MathUtils.damp(zoom,wantedZoom,14,dt)
     if(Math.abs(zoom-wantedZoom)<.001)zoom=wantedZoom
+    fabric=T.MathUtils.damp(fabric,wantedFabric,14,dt)
+    if(Math.abs(fabric-wantedFabric)<.001)fabric=wantedFabric
     if(actor)actor.root.rotation.y=yaw
-    const mascot=look?.id==='whale'
-    const span=T.MathUtils.lerp(Math.max(height*1.18,1.55/camera.aspect),Math.max(mascot?1.26:.69,(mascot?1.24:.52)/camera.aspect),zoom)
+    const child=look?.id==='whale',student=look?.id==='whale-student',scholar=look?.id==='luyou'
+    const close=child?1.04:scholar?.83:student?.86:.69
+    // 衣纹取景以衣身为中心。学生夹克、蓝裙和持书长衫的腰线高度各不相同。
+    const clothHeight=child?.439:scholar?.67:student?.94:look?.id==='whale-adult'?1.04:height*.695
+    const clothSpan=child?.556:scholar?.53:.62
+    const whole=Math.max(height*1.18,(motion==='Wave'?1.6:1.3)/camera.aspect)
+    const face=Math.max(close,close*(child?.98:.83)/camera.aspect)
+    const detail=Math.max(clothSpan,(child?.53:scholar?.493:.47)/camera.aspect)
+    const span=T.MathUtils.lerp(T.MathUtils.lerp(whole,face,zoom),detail,fabric)
     const distance=span/(2*Math.tan(T.MathUtils.degToRad(camera.fov*.5)))
-    const y=T.MathUtils.lerp(height*.51,mascot?1.12:(actor?.eye||1.6)-.096,zoom)
-    const pitch=tilt+(1-zoom)*.075
+    const faceHeight=(actor?.eye||1.6)+(child?.084:scholar?-.014:student?.036:look?.id==='whale-adult'?.012:-.096)
+    const y=T.MathUtils.lerp(T.MathUtils.lerp(height*.51,faceHeight,zoom),clothHeight,fabric)
+    const pitch=tilt+(1-zoom)*(1-fabric)*.075
     camera.position.set(0,y+Math.sin(pitch)*distance,Math.cos(pitch)*distance)
     camera.lookAt(0,y,0)
     renderer.render(scene,camera)
-    if((playing&&actor)||zoom!==wantedZoom)request()
+    if((playing&&actor)||zoom!==wantedZoom||fabric!==wantedFabric)request()
   }
   function request(){
     if(!disposed&&!frame)frame=requestAnimationFrame(draw)
@@ -75,25 +87,14 @@ export function createStudio(host,onLoss){
     camera.updateProjectionMatrix()
     renderer.setPixelRatio(Math.min(1.7,devicePixelRatio))
     renderer.setSize(host.clientWidth,host.clientHeight)
+    input.apply()
+  }
+  const input=bindPreviewInput(canvas,camera,(dx,dy)=>{
+    onRotate()
+    yaw+=dx*.012
+    tilt=T.MathUtils.clamp(tilt+dy*.003,-.066,.36)
     request()
-  }
-  function start(e){
-    if(!e.isPrimary||e.button!==0)return
-    e.preventDefault()
-    drag={x:e.clientX,y:e.clientY,id:e.pointerId}
-    canvas.setPointerCapture(e.pointerId)
-  }
-  function move(e){
-    if(e.pointerId!==drag?.id)return
-    yaw+=(e.clientX-drag.x)*.012
-    tilt=T.MathUtils.clamp(tilt+(e.clientY-drag.y)*.003,-.066,.36)
-    drag.x=e.clientX;drag.y=e.clientY
-    request()
-  }
-  function end(e){if(e.pointerId===drag?.id)drag=null}
-  canvas.addEventListener('pointerdown',start)
-  canvas.addEventListener('pointermove',move)
-  canvas.addEventListener('lostpointercapture',end)
+  },request)
   document.addEventListener('visibilitychange',request)
   const observer=new ResizeObserver(resize)
   observer.observe(host)
@@ -105,7 +106,7 @@ export function createStudio(host,onLoss){
       actor=null
       const job=controller=new AbortController()
       look={...style}
-      height=style.id==='whale'?1.72:personFor(style.id).height/100+.053
+      height=personFor(style.id).height/100+.045
       request()
       const next=await createActor(style,job.signal,true)
       if(disposed||job.signal.aborted){next.dispose();return false}
@@ -119,11 +120,13 @@ export function createStudio(host,onLoss){
     dress(style){look={...style};actor?.dress(look);request()},
     action(name){motion=name;actor?.action(name,true);request()},
     play(value){playing=value;request()},
-    turn(value){yaw+=value;request()},
+    view(value){yaw=value;tilt=wantedZoom||wantedFabric?0:-.066;request()},
     reset(){yaw=.22;tilt=.045;request()},
-    zoom(value,smooth=true){
-      wantedZoom=value
-      if(!smooth)zoom=value
+    focus(mode,smooth=true){
+      input.reset()
+      wantedZoom=Number(mode==='face')
+      wantedFabric=Number(mode==='cloth')
+      if(!smooth){zoom=wantedZoom;fabric=wantedFabric}
       request()
     },
     destroy(){
@@ -133,9 +136,7 @@ export function createStudio(host,onLoss){
       observer.disconnect()
       document.removeEventListener('visibilitychange',request)
       canvas.removeEventListener('webglcontextlost',onLoss)
-      canvas.removeEventListener('pointerdown',start)
-      canvas.removeEventListener('pointermove',move)
-      canvas.removeEventListener('lostpointercapture',end)
+      input.dispose()
       actor?.dispose()
       stage.traverse(n=>{
         n.geometry?.dispose()

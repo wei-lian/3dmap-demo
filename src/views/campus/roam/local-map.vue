@@ -26,6 +26,11 @@ const directions=[[0,-76],[76,0],[0,76],[-76,0]]
         <circle r="65" fill="#273d4d"/>
         <g :transform="move">
           <MapGround :campus="campus" :roads="roads"/>
+          <g v-if="position.trip?.line.length" fill="none" stroke-linecap="round" stroke-linejoin="round">
+            <polyline :points="[[position.x,position.z],...position.trip.line].join(' ')" stroke="#133755" :stroke-width="6*scale/k"/>
+            <polyline :points="[[position.x,position.z],...position.trip.line].join(' ')" stroke="#65fff0" :stroke-width="3*scale/k"/>
+            <circle :cx="position.trip.line.at(-1)[0]" :cy="position.trip.line.at(-1)[1]" :r="4*scale/k" fill="#ffc24b" stroke="white" :stroke-width="scale/k"/>
+          </g>
         </g>
         <g :transform="'rotate('+position.heading+')'">
           <path d="M0 0L-44-60L44-60Z" fill="url(#sight)"/>

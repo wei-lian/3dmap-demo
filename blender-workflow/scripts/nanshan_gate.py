@@ -73,6 +73,9 @@ def entrance(mesh, data):
                 band(a,b,edge,edge+.68,10.35,.81,WHITE)
                 band(a,b,edge,edge+.68,14.23,1.28,CHALK)
                 band(a,b,edge,edge+.68,15.48,3.99 if 0<j<6 else .48,WHITE,CHALK)
+            # Recessed lintel reveal below the fascia. Preserve the full seven-bay opening.
+            for edge in (r-d+.43,r+d-.61):
+                band(a,b,edge,edge+.175,10.21,.125,STONE_RIB)
             if j:
                 for edge in (r-d+.37,r+d-.37):
                     u,vz=pt(a,edge)
@@ -102,9 +105,15 @@ def entrance(mesh, data):
             for floor in range(5):
                 y=floor*3.71
                 elev.panel(0,y+2.02,-.26,width-.74,2.91,DARK)
-                for n in range(2):
-                    elev.panel((n-.5)*(width-.81)/2,y+2.05,-.199,(width-1.09)/2,2.49,
-                               glazing(j*2+n,floor,side))
+                panes=4 if floor==4 else 2
+                bay=(width-.81)/panes
+                for n in range(panes):
+                    center_x=(n+.5-panes*.5)*bay
+                    elev.panel(center_x,y+2.05,-.199,bay-(.157 if floor==4 else .14),2.49,
+                               glazing(j*panes+n,floor,side))
+                    if n:
+                        elev.box(center_x-bay*.5,y+2.028,-.14,.109,2.657,.193,
+                                 CHALK if floor==4 else STONE_RIB)
                 elev.box(0,y+.53,-.04,width-.71,.18,.78,SILL,CHALK)
                 elev.panel(0,y+2.84,-.158,width-.75,.08,SHADOW)
                 if (j+floor)%4!=1 and floor>0:

@@ -3,6 +3,8 @@ import json
 import struct
 import numpy as np
 from motion import Motion
+from textiles import tangent_frame
+from expression import blink_delta, blink_curve
 
 
 def padded(blob, fill=b'\0'):
@@ -17,6 +19,7 @@ class Kit:
         self.images, self.textures, self.animations = [], [], []
         self.views, self.accessors = [], []
         self.roots = [0]
+        self.eyelids = []
         inverse = []
         for name, parent in rig.parents.items():
             p = rig.joints[name]
@@ -25,7 +28,8 @@ class Kit:
             if parent is not None:
                 self.nodes[rig.index[parent]].setdefault('children', []).append(rig.index[name])
             else:
-                node['extras'] = {'stride': rig.stride, 'eye': rig.eye[1], 'joint': name}
+                node['extras'] = {'stride': rig.stride, 'runStride': rig.run_stride,
+                                  'eye': rig.eye[1], 'height': rig.person.height, 'joint': name}
             self.nodes.append(node)
             bind = np.eye(4)
             bind[3, :3] = -p
@@ -70,6 +74,11 @@ class Kit:
         self.materials.append(material)
         return len(self.materials) - 1
 
+    def thread(self,material,name,picture):
+        self.images.append({'bufferView':self.view(picture),'mimeType':'image/jpeg','name':'Weave_'+name})
+        self.textures.append({'source':len(self.images)-1})
+        self.materials[material]['normalTexture']={'index':len(self.textures)-1,'texCoord':1,'scale':.51 if name=='tee' else .69}
+
     def surface(self, name, surface, material, triangles=None, uniform='', accessory='', normals=None, colors=None):
         faces = surface.triangles if triangles is None else triangles
         if not len(faces):
@@ -101,13 +110,24 @@ class Kit:
                 attrs['TEXCOORD_0'] = self.accessor(np.rint(uv * 65535), 'h', 34962, normalized=True)
             else:
                 attrs['TEXCOORD_0'] = self.accessor(uv, 'f', 34962)
+        if 'normalTexture' in self.materials[material]:
+            tangent=tangent_frame(xyz,normals,uv,indices.reshape(-1,3))
+            attrs['TANGENT']=self.accessor(tangent,'f',34962)
+            attrs['TEXCOORD_1']=self.accessor(uv*6.,'f',34962)
         if colors is not None:
             attrs['COLOR_0'] = self.accessor(np.column_stack([colors[rows], np.full(len(rows), 255)]),
                                             'b', 34962, normalized=True)
         primitive = {'attributes': attrs, 'indices': self.accessor(indices.ravel(), 'h', 34963),
                      'material': material}
         node = {'name': name, 'skin': 0, 'mesh': len(self.meshes)}
-        self.meshes.append({'name': name, 'primitives': [primitive]})
+        mesh = {'name': name, 'primitives': [primitive]}
+        if name.startswith('Skin') or name in ('Iris', 'Lashes'):
+            delta = blink_delta(surface, name, self.rig)[rows]
+            if np.max(abs(delta)) > .00001:
+                self.eyelids.append(len(self.nodes))
+                primitive['targets'] = [{'POSITION': self.accessor(delta,'f',34962,True)}]
+                mesh.update(weights=[0.], extras={'targetNames':['Blink']})
+        self.meshes.append(mesh)
         if uniform:
             node['extras'] = {'uniform': uniform}
         if accessory:
@@ -131,6 +151,11 @@ class Kit:
                     self.nodes[i][path] = values[0].tolist()
                 channels.append({'sampler': len(samplers), 'target': {'node': i, 'path': path}})
                 samplers.append({'input': time, 'output': self.accessor(values)})
+            if self.eyelids:
+                when, values = blink_curve(name, times[-1])
+                for i in self.eyelids:
+                    channels.append({'sampler':len(samplers), 'target':{'node':i,'path':'weights'}})
+                samplers.append({'input':self.accessor(when,bounds=True),'output':self.accessor(values)})
             self.animations.append({'name': name, 'samplers': samplers, 'channels': channels})
 
     def write(self, destination):

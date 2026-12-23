@@ -11,14 +11,15 @@ import struct
 from workflow import signature, png_valid, write_json, frame_reusable
 from save_hooks import register
 from blender_task import audit, devices, look_at
-from whale_body import character
-from whale_pose import sample, STRIDE
+from whale_family import character
+from whale_proportions import SIZES
+from whale_pose import sample, fold
 
 AXES = Matrix.Rotation(radians(90), 3, 'X')
-CLIPS = [('Idle',48),('Walk',24),('Wave',48)]
+CLIPS = [('Idle',64),('Walk',24),('Wave',56),('Run',20),('Bow',44)]
 # Framing is horizontal. Set the preview film directly, leaving the mascot world complete.
 VIEWS = [
-    ('Portrait',(0,1.04,4),1.98,1),('Hello',(-1.07,1.24,4),2.06,99),
+    ('Portrait',(0,1.04,4),1.98,1),('Hello',(-1.07,1.24,4),2.15,117),
     ('Back',(-1.28,1.19,-4),2.05,1),('Above',(-2.7,3.72,3.08),2.02,7)
 ]
 
@@ -42,7 +43,8 @@ def material(role):
     return mat
 
 
-def add_parts(scene, parts):
+def add_parts(scene, parts, form):
+    size=SIZES[form]
     sections, objects = {}, {}
     for part in parts.values():
         right=part.name[:-1]+'R'
@@ -55,7 +57,7 @@ def add_parts(scene, parts):
             mesh=make_mesh(part)
         ob = bpy.data.objects.new(part.name, mesh)
         objects[part.name] = ob
-        group = part.outfit or 'Shared'
+        group = part.outfit or part.accessory or 'Shared'
         if group not in sections:
             sections[group] = bpy.data.collections.new(group)
             scene.collection.children.link(sections[group])
@@ -65,7 +67,29 @@ def add_parts(scene, parts):
             ob.location = AXES @ (Vector(part.pivot)-Vector(parts[part.parent].pivot))
         else:
             ob.location = AXES @ Vector(part.pivot)
-            ob['stride'] = STRIDE
+            ob['stride'] = size.stride*size.scale
+            ob['runStride'] = size.run*size.scale
+            ob['form'] = form
+            ob['eye'] = size.eye
+            ob['height'] = size.height
+        if part.accessory:
+            ob['accessory']=part.accessory
+        if part.role=='Pleats':
+            ob.shape_key_add(name='Basis',from_mix=False)
+            shape=ob.shape_key_add(name='Stride',from_mix=False)
+            bottom=min(p.co.z for p in shape.data)
+            for vertex in shape.data:
+                p=vertex.co
+                spread=min(1.,max(0.,(.052-p.z)/(.052-bottom)))
+                # Extra cloth follows the knee in front. Keep the rear hem close to the calf.
+                if p.y<0:
+                    drop=max(0,-p.z)
+                    depth=min(.315,.063+drop*1.44) if form!='child' else .098*spread
+                    full=min(1.,max(0.,(.092-p.z)/.105))
+                    p.y-=depth*full*min(1.,-p.y/.109)
+                    p.z+=.023*spread**2
+                else:
+                    p.y*=1+.13*spread
         ob['joint'] = part.name
         if part.outfit:
             ob['uniform'] = part.outfit
@@ -93,7 +117,8 @@ def make_mesh(part):
     return mesh
 
 
-def setup(scene):
+def setup(scene, form):
+    height=SIZES[form].height
     scene.unit_settings.system = 'METRIC'
     scene.render.engine = 'CYCLES'
     scene.cycles.device = 'CPU'
@@ -122,7 +147,7 @@ def setup(scene):
     scene.frame_end=sum(n+1 for _,n in CLIPS)
     rig = bpy.data.collections.new('Studio')
     scene.collection.children.link(rig)
-    aim=Vector((0,0,.854))
+    aim=Vector((0,0,height*.5))
     for name, pos, size, power, tint in [
         ('Warm key',(-2,3.3,2.7),3.5,209,(1.,.88,.81)),
         ('Silk fill',(1.4,1.4,3.1),2.6,86,(.81,.92,1.)),
@@ -136,7 +161,7 @@ def setup(scene):
     for name,pos,width,_ in [*VIEWS,('Side',(4,1.,1.1),2.,1)]:
         data=bpy.data.cameras.new(name)
         data.type='ORTHO'
-        data.ortho_scale=width
+        data.ortho_scale=width*height/1.70
         obj=bpy.data.objects.new(name,data)
         rig.objects.link(obj)
         obj.location=AXES @ Vector(pos)
@@ -144,7 +169,7 @@ def setup(scene):
     scene.camera=bpy.data.objects['Portrait']
 
 
-def animate(scene, objects):
+def animate(scene, objects, form):
     """Place all clips on an editable timeline; the browser receives the same named tracks."""
     frame=1
     tracks=[]
@@ -155,19 +180,29 @@ def animate(scene, objects):
             t=i/count
             def add(key,kind,value):
                 channels.setdefault((key,kind),[]).append(value)
-            for key,(pos,angles) in sample(name,t).items():
+            pose=sample(name,t,form)
+            for key,(pos,angles) in pose.items():
                 ob=objects[key]
                 r=Euler(angles,'ZYX').to_matrix()
                 ob.rotation_mode='QUATERNION'
                 ob.rotation_quaternion=(AXES @ r @ AXES.transposed()).to_quaternion()
                 ob.keyframe_insert('rotation_quaternion',frame=frame)
                 q=r.to_quaternion()
+                values=channels.get((key,'rotation'))
+                if values and sum(a*b for a,b in zip(values[-1],[q.x,q.y,q.z,q.w]))<0:
+                    q.negate()
                 add(key,'rotation',[q.x,q.y,q.z,q.w])
                 if pos is not None:
                     ob.location=AXES @ Vector(pos)
                     ob.keyframe_insert('location',frame=frame)
                     add(key,'translation',pos)
-            closed = name!='Walk' and i in (30,31,32)
+            for key in ('Skirt','SkirtDark'):
+                if key not in objects:continue
+                shape=objects[key].data.shape_keys.key_blocks['Stride']
+                shape.value=fold(pose)
+                shape.keyframe_insert('value',frame=frame)
+                add(key,'weights',(shape.value,))
+            closed = (name in ('Idle','Wave') and i in (37,38,39)) or (name=='Bow' and .34<t<.65)
             for key,visible in [('Blink',closed),('Eyes',not closed)]:
                 ob=objects[key]
                 ob.scale=(1. if visible else .00001,)*3
@@ -188,7 +223,7 @@ def add_clips(kit,tracks):
     # The default outfit must also be readable by a regular glTF viewer.
     for node in gltf['nodes']:
         clothes=node.get('extras',{}).get('uniform','').split()
-        if clothes and 'ribbon' not in clothes:
+        if (clothes and 'ribbon' not in clothes) or node.get('extras',{}).get('accessory'):
             node['scale']=[.00001]*3
     buf=bytearray(data[28+n:])
     def accessor(points,width):
@@ -236,7 +271,7 @@ def previews(root,run,source,kit):
                    root/'assets/dependencies.json',*report['dependencies']])
     scene.render.use_persistent_data=True
     start=time.perf_counter()
-    for camera,frame in [(v[0],v[3]) for v in VIEWS]+[('Side',n) for n in range(50,56)]+[('Sailor',1),('Sport',56)]:
+    for camera,frame in [(v[0],v[3]) for v in VIEWS]+[('Side',n) for n in range(66,72)]+[('Sailor',1),('Sport',151)]:
         step=camera=='Side'
         image=images/(f'Step_{frame}.png' if step else camera+'.png')
         key=f'{sig}-{camera}-{frame}'
@@ -248,6 +283,8 @@ def previews(root,run,source,kit):
                 for ob in scene.objects:
                     if ob.get('uniform'):
                         ob.hide_render=camera.lower() not in ob['uniform'].split()
+                    if ob.get('accessory'):
+                        ob.hide_render=ob['accessory']!=('star' if camera=='Sport' else 'bow')
             scene.camera=bpy.data.objects['Portrait' if camera in ('Sailor','Sport') else camera]
             scene.render.resolution_percentage=43 if step else 100
             scene.cycles.samples=4 if step else 10
@@ -261,35 +298,39 @@ def previews(root,run,source,kit):
         write_json(run/'audit.json',report)
 
 
-def assemble(root,run):
+def assemble(root,run,form='child'):
+    if form not in SIZES:
+        raise ValueError('Unknown mascot form')
+    stem='campus-whale'+('' if form=='child' else '-'+form)
     sources=[*sorted((root/'scripts').glob('whale_*.py')),Path(bpy.app.binary_path),root/'config.json',
              root/'assets/dependencies.json',root/'scripts/campus_build.py',root/'scripts/workflow.py',
              root/'scripts/blender_task.py',root/'scripts/save_hooks.py']
     folder=root/'scenes'
     sig=signature(sources)
-    index=root/'reports/campus-whale.json'
+    index=root/'reports'/(stem+'.json')
     if index.is_file():
         prev=json.loads(index.read_text(encoding='utf-8'))
         source,kit=Path(prev['source']),Path(prev['kit'])
         if (prev['inputs']==sig and source.is_file() and source.resolve().parent==folder.resolve()
-                and source.stem.startswith('campus-whale_v') and kit.is_file()
+                and source.stem.startswith(stem+'_v') and kit.is_file()
                 and kit.resolve().is_relative_to((root/'reports/runs').resolve())
                 and prev['digest']==signature([source,kit])):
             return previews(root,run,source,kit)
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene=bpy.context.scene
-    parts=character()
-    obs=add_parts(scene,parts)
+    parts=character(form)
+    obs=add_parts(scene,parts,form)
     bpy.context.view_layer.objects.active=obs['Hips']
     kit=run/'whale-kit.glb'
     bpy.ops.export_scene.gltf(filepath=str(kit),export_format='GLB',use_selection=True,export_yup=True,
-                              export_animations=False,export_texcoords=False,export_extras=True,
+                              export_animations=False,export_morph=True,export_morph_normal=True,
+                              export_texcoords=False,export_extras=True,
                               export_vertex_color='ACTIVE',export_all_vertex_colors=False)
     bpy.ops.object.select_all(action='DESELECT')
-    setup(scene)
-    add_clips(kit,animate(scene,obs))
+    setup(scene,form)
+    add_clips(kit,animate(scene,obs,form))
     for name,part in parts.items():
-        if part.outfit and 'ribbon' not in part.outfit:
+        if (part.outfit and 'ribbon' not in part.outfit) or part.accessory:
             obs[name].hide_set(True)
             obs[name].hide_render=True
     for screen in bpy.data.screens:
@@ -298,11 +339,11 @@ def assemble(root,run):
                 space=area.spaces.active
                 space.shading.color_type='VERTEX'
                 space.overlay.show_extras=False
-                space.region_3d.view_location=(0,0,.85)
+                space.region_3d.view_location=(0,0,SIZES[form].height*.5)
                 space.region_3d.view_distance=2.6
                 space.region_3d.view_rotation=scene.camera.rotation_euler.to_quaternion()
-    version=1+max([0]+[int(f.stem[-3:]) for f in folder.glob('campus-whale_v[0-9][0-9][0-9].blend')])
-    source=folder/f'campus-whale_v{version:03}.blend'
+    version=1+max([0]+[int(f.stem[-3:]) for f in folder.glob(stem+'_v[0-9][0-9][0-9].blend')])
+    source=folder/f'{stem}_v{version:03}.blend'
     register(root)
     bpy.ops.wm.save_as_mainfile(filepath=str(source),compress=True)
     write_json(index,{'inputs':sig,'source':str(source),'kit':str(kit),'digest':signature([source,kit])})

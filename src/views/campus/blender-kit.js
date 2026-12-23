@@ -65,6 +65,7 @@ export async function parseCampusKit(bytes) {
   function daylight(day) {
     if (previousDay === day) return
     previousDay = day
+    finishes?.daylight(day)
     fabric.color.setScalar(day ? 1 : 1.45)
     light.color.set(day ? '#849eae' : '#fff7e6')
     if(nanshan && !day) light.color.setRGB(2.75,1.86,1.05)
@@ -79,8 +80,8 @@ export async function parseCampusKit(bytes) {
     owned.add(wall)
     owned.add(accent)
     let top = 0
-    for (const {geometry,role} of assets.get('shell_'+b.id)) {
-      const material = role === 'accent' ? accent : role === 'stone' ? wall : colors[role]
+    for (const {geometry,role,finish} of assets.get('shell_'+b.id)) {
+      const material = role === 'accent' ? accent : role === 'stone' ? wall : finish ?? colors[role]
       const mesh = new T.Mesh(geometry,material)
       mesh.userData.kit = true
       if (!nanshan) mesh.scale.set(b.w/width,1,b.d/depth)

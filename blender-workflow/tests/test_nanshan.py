@@ -70,6 +70,69 @@ class CampusGeometry(unittest.TestCase):
             self.assertFalse(33.5 < along < 70.5 and abs(cross) < 19.2, tree)
             self.assertFalse(along > 0 and 42.8 < math.hypot(a,b) < 50, tree)
 
+    def test_glazed_doors_have_a_clear_approach(self):
+        # Sweep the central two metres from both directions, from threshold to drip edge.
+        # Stone sills, library piers and the projecting curtain wall must end outside this box.
+        for key,kind,threshold in [('class','school',.461),('library','library',.461),('lab','tower',.104)]:
+            wing=next(w for w in self.plan['wings'] if w['id']==key and w['kind']==kind)
+            x,z=self.plan['centers'][key]
+            u=self.plan['unit']
+            shell=self.meshes['shell_'+key]
+            self.assertEqual(wing['angle'],0)
+            for side in (-1,1):
+                seen=[]
+                for loop,paint in zip(shell.polys,shell.paint):
+                    pts=[shell.vertices[i] for i in loop]
+                    xx=[(x+v[0]-wing['x'])/u for v in pts]
+                    yy=[(v[2]-self.plan['turf'])/u for v in pts]
+                    zz=[(side*(z-v[1]-wing['z'])-wing['d']/2)/u for v in pts]
+                    if min(xx)>=.98 or max(xx)<=-.98 or max(yy)<threshold+.16 or min(yy)>threshold+2.04:
+                        continue
+                    if max(zz)>4.4:
+                        continue
+                    if min(zz)>(1.01 if kind=='tower' else .42):
+                        self.fail((key,side,paint,xx,yy,zz))
+                    if paint=='#ced7da' and .05<abs(sum(xx)/len(xx))<.2:
+                        seen.append(sum(xx)/len(xx))
+                self.assertTrue(any(k>0 for k in seen) and any(k<0 for k in seen), (key,side))
+
+    def test_walk_targets_line_up_with_actual_doorways(self):
+        plan = self.plan
+        self.assertEqual(len(plan['entries']), 35)
+        for key, entry in plan['entries'].items():
+            # Reproject each doorstep into the walking camera's frame. A misplaced balcony
+            # rail across the centre counts as an obstruction even if its ends are to the sides.
+            name = 'shell_'+key if key in plan['centers'] else (
+                'residential' if key.startswith('apt') else 'academic')
+            shell = self.meshes[name]
+            cx, cz = plan['centers'].get(key, (0, 0))
+            px, pz = entry['door']
+            bx, bz = entry['line'][-1]
+            dist = math.hypot(bx-px,bz-pz)
+            nx, nz = (bx-px)/dist, (bz-pz)/dist
+            unit = plan['unit']
+            found = set()
+            for face, tint in zip(shell.polys, shell.paint):
+                v = shell.vertices[face[0]]
+                if abs(v[0]+cx-px)>13*unit or abs(cz-v[1]-pz)>13*unit:
+                    continue
+                pts = [shell.vertices[i] for i in face]
+                y = [(p[2]-plan['turf'])/unit for p in pts]
+                if min(y)>2.15 or max(y)<.61:
+                    continue
+                points = [((p[0]+cx-px)/unit,(cz-p[1]-pz)/unit) for p in pts]
+                x = [nz*a-nx*b for a,b in points]
+                z = [nx*a+nz*b for a,b in points]
+                if min(x)>.84 or max(x)<-.84 or max(z)<0 or min(z)>dist/unit:
+                    continue
+                if min(z)>(1.03 if key=='lab' else .44):
+                    self.fail((key, tint, x, y, z))
+                if tint=='#ced7da' and min(y)>1 and max(y)<2.1:
+                    found.add(1 if sum(x)>0 else -1)
+                if tint=='window:#365365' and min(y)<.61 and max(y)>2:
+                    found.add(0)
+            self.assertEqual(found,{-1,0,1},key)
+
     def test_courts_fit_their_raised_slabs(self):
         data = self.plan
         ox, oz = data['origin']

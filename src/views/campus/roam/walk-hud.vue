@@ -1,6 +1,6 @@
 <script setup>
 import { ref, computed, onBeforeUnmount, onMounted } from 'vue'
-import { Eye, PersonStanding, X, MapPin, Footprints, Hand, ChevronDown, RotateCcw, CircleHelp, Camera, Sun, Moon, RefreshCw } from 'lucide-vue-next'
+import { Eye, PersonStanding, X, MapPin, Footprints, Hand, ChevronDown, RotateCcw, CircleHelp, Camera, Sun, Moon, RefreshCw, Pause, Play, Check, Navigation, CornerUpRight, CornerUpLeft, HeartHandshake } from 'lucide-vue-next'
 import LocalMap from './local-map.vue'
 import RoamOverview from './roam-overview.vue'
 import { headingName } from '../navigation/streets.js'
@@ -15,6 +15,17 @@ const current=computed(()=>personFor(props.look.id))
 const stops=stopsFor(props.campus)
 const state=ref(),help=ref(false),menu=ref(false),knob=ref(),hud=ref()
 const nextMode=computed(()=>state.value?.first?'第三人称':'第一人称')
+const trip=computed(()=>state.value?.trip)
+const arrived=computed(()=>trip.value?.status==='arrived')
+const running=computed(()=>trip.value?.status==='walking')
+const guide=computed(()=>{
+  const t=trip.value
+  if(!t)return ''
+  if(arrived.value)return '已到达'
+  if(t.status==='blocked')return '路线受阻'
+  if(!running.value)return '已暂停'
+  return t.turn&&t.until<50?t.until+' 米后'+t.turn:'自动行走'
+})
 let drag
 function setPosition(next){state.value=next}
 function closeMenus(){
@@ -82,18 +93,37 @@ defineExpose({setPosition,closeMenus})
       <button class="glass" title="退出漫游 (Esc)" aria-label="退出漫游" @click="emit('leave')"><X/><span>退出漫游</span></button>
     </div>
     <div class="roam-places">
-      <button v-if="stops.length>1" class="glass" :aria-expanded="menu" @click="toggle('menu')"><MapPin/>快速到达<ChevronDown/></button>
+      <button v-if="stops.length>1" class="glass" :aria-expanded="menu" @click="toggle('menu')"><MapPin/>选择目的地<ChevronDown/></button>
       <button class="glass" title="回到漫游起点 (R)" aria-label="回到漫游起点" @click="jump('gate')"><RotateCcw/></button>
       <button class="glass" :title="day?'切换夜晚':'切换白天'" :aria-label="day?'切换夜晚':'切换白天'" @click="emit('sun')"><Sun v-if="day"/><Moon v-else/></button>
       <button class="glass" title="操作说明" aria-label="操作说明" :aria-expanded="help" @click="toggle('help')"><CircleHelp/></button>
     </div>
     <RoamOverview v-if="menu" :campus="campus" :roads="roads" :stops="stops" :position="state"
-      @jump="jump" @close="closeMenus"/>
+      @jump="jump" @go="closeMenus();walk.navigate($event)" @close="closeMenus"/>
     <div v-else-if="help" class="roam-help glass">
       <div class="row"><b>校园漫游</b><button aria-label="关闭操作说明" @click="closeMenus"><X/></button></div>
-      <p>用左下摇杆或 WASD、方向键移动。按住 Shift 快走，拖动画面转头，Q 和 E 左右转向。</p>
-      <p>C 切换人称，F 挥手，R 回到起点。第三人称可用滚轮拉近或拉远。点击小地图朝北，按 Esc 退出漫游。</p>
+      <p>用左下摇杆或 WASD、方向键移动。按住 Shift {{current.guest?'快走':'跑步'}}，拖动画面转头，Q 和 E 左右转向。</p>
+      <p>C 切换人称，{{current.guest?'F 点头':'F 挥手，B 鞠躬'}}，R 回到起点。第三人称可用滚轮拉近或拉远。点击小地图朝北，按 Esc 退出漫游。</p>
+      <p v-if="campus.wings">选择目的地后沿路自动行走。P 暂停或继续，按方向键或推动摇杆接管。也可在目的地面板选择快速到达。</p>
       <small>小地图北朝上，箭头表示视线。位置与里程为模型估算，仅供体验。</small>
+    </div>
+    <div v-if="trip" class="roam-guidance glass" :data-phase="trip.status" aria-label="自动行走">
+      <div class="journey-icon">
+        <Check v-if="arrived"/><Pause v-else-if="!running"/>
+        <CornerUpRight v-else-if="trip.turn==='右转'&&trip.until<50"/>
+        <CornerUpLeft v-else-if="trip.turn==='左转'&&trip.until<50"/>
+        <Navigation v-else/>
+      </div>
+      <div class="journey-label">
+        <small>{{guide}} <span v-if="!arrived&&trip.remain!=null">· 剩余 {{trip.remain}} m</span></small>
+        <b :title="trip.name">{{trip.name}}</b>
+      </div>
+      <button v-if="!arrived" :aria-label="running?'暂停自动行走':trip.status==='blocked'?'重新规划':'继续自动行走'"
+        :title="running?'暂停 (P)':'继续 (P)'" @click="closeMenus();walk.toggleTrip()">
+        <Pause v-if="running"/><RefreshCw v-else-if="trip.status==='blocked'"/><Play v-else/>
+      </button>
+      <button :aria-label="arrived?'关闭到达提示':'结束自动行走'" @click="closeMenus();walk.cancelTrip()"><X/></button>
+      <i :style="{width:100*(trip.progress||0)+'%'}"/>
     </div>
     <div v-if="state.first" class="roam-reticle"/>
     <div class="roam-notice" role="status">
@@ -105,13 +135,15 @@ defineExpose({setPosition,closeMenus})
       @lostpointercapture="release" @pointerup="release" @pointercancel="release">
       <i v-for="n in 4" :key="n" :style="{transform:'rotate('+n*90+'deg)'}"/><b ref="knob"/>
     </div>
-    <div class="roam-keys glass"><kbd>W A S D</kbd> 移动 <Camera/> 拖动转向 <kbd>Shift</kbd> 快走 <kbd>C</kbd> 视角</div>
+    <div v-if="!trip" class="roam-keys glass"><kbd>W A S D</kbd> 移动 <Camera/> 拖动转向 <kbd>Shift</kbd> {{current.guest?'快走':'跑步'}} <kbd>C</kbd> 视角</div>
     <div class="roam-tools glass">
       <button class="roam-person" aria-label="更换漫游角色" @click="closeMenus();emit('choose')">
-        <img :src="portrait(current.id)" alt=""/><span>{{current.name}}<small>换装</small></span>
+        <img :src="portrait(current.id)" alt=""/><span>{{current.name}}<small>{{current.guest?'换人':'换装'}}</small></span>
       </button>
-      <button title="挥手 (F)" :disabled="state.failed||state.loading" :aria-pressed="state.waving" @click="closeMenus();walk.wave()"><Hand/>挥手</button>
-      <button title="切换快走" :aria-pressed="state.fast" @click="closeMenus();walk.fast()"><Footprints/>快走</button>
+      <button v-if="current.guest" title="点头 (F)" :disabled="state.failed||state.loading" :aria-pressed="state.waving" @click="closeMenus();walk.wave()"><HeartHandshake/>点头</button>
+      <button v-else title="挥手 (F)" :disabled="state.failed||state.loading" :aria-pressed="state.waving" @click="closeMenus();walk.wave()"><Hand/>挥手</button>
+      <button v-if="!current.guest" title="鞠躬 (B)" :disabled="state.failed||state.loading" :aria-pressed="state.bowing" @click="closeMenus();walk.wave('Bow')"><HeartHandshake/>鞠躬</button>
+      <button :title="current.guest?'切换快走':'切换跑步'" :aria-pressed="state.fast" @click="closeMenus();walk.fast()"><Footprints/>{{current.guest?'快走':'跑步'}}</button>
     </div>
   </div>
 </template>

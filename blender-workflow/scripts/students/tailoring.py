@@ -3,11 +3,12 @@ import io
 import numpy as np
 from PIL import Image, ImageDraw, ImageOps, ImageFilter, ImageEnhance
 from profiles import CLOTHING
+from textiles import finish
 
 PALETTES = {
-    'yan': ('#324868', '#f5f2e9', '#395667'),
+    'yan': ('#324868', '#d9d1ba', '#395667'),
     'he': ('#9c5650', '#ebeee8', '#ac754d'),
-    'chuan': ('#344753', '#e2edf0', '#496e6f'),
+    'chuan': ('#344753', '#bacfd9', '#496e6f'),
     'qing': ('#427676', '#c25131', '#485173'),
     'chen': ('#35576e', '#e5c595', '#4f654a'),
     'yue': ('#6c5482', '#b4dce5', '#735565')
@@ -27,7 +28,7 @@ def encode(image, alpha=False, quality=90):
     return data.getvalue()
 
 
-def exposed_skin(lib, base, faces, person):
+def exposed_skin(lib, base, faces, person, rig):
     """只保留换装后可见的头颈、手臂与手部 UV 岛。"""
     image = lib.image('young_asian_' + person.gender)
     width = 1536
@@ -38,11 +39,34 @@ def exposed_skin(lib, base, faces, person):
         painter.polygon(uv.ravel().tolist(), fill=255)
     mask = mask.filter(ImageFilter.MaxFilter(9))
     fill = Image.new('RGB', image.size, '#c99378')
+    tint={'yan':(1.,.98,.96),'he':(1.03,.97,.98),'chuan':(.94,.92,.88),
+          'chen':(.98,.95,.93),'qing':(.94,.92,.91),'yue':(1.,.99,1.)}[person.key]
+    rgb=np.asarray(image.convert('RGB'),dtype=np.float32)
+    rgb=(rgb-128.)*1.055+128.
+    rgb*=np.asarray(tint,dtype=np.float32)
+    image=Image.fromarray(np.clip(rgb,0,255).astype('uint8'))
+    # The scalp lies just behind translucent hair cards. Soften the short hairline over
+    # several millimetres so the skin does not flash through during head movements.
+    x,y,z=base.xyz.T
+    ratio=person.height/1.76
+    threshold={'chuan':.064,'chen':.063,'qing':.075,'he':.076,'yue':.074,'yan':.069}[person.key]
+    cutoff=rig.eye[1]+ratio*(threshold+.008*np.sin(x*45.)**2+.002*np.cos(x*174.+.26))
+    fade=np.clip((y-cutoff+.006)/.014,0.,1.)
+    indices=faces[:,:,0]
+    cover=fade[indices].mean(1)
+    scalp=Image.new('L',image.size,0)
+    brush=ImageDraw.Draw(scalp)
+    for t,face in zip(cover,faces):
+        if t>0:
+            verts=np.rint(base.uv[face[:,1]]*(width-1)).astype(int)
+            brush.polygon(verts.ravel().tolist(),fill=round(252*t))
+    scalp=scalp.filter(ImageFilter.GaussianBlur(3.15))
+    image.paste('#342526' if person.key in ('he','chen','qing') else '#232029',(0,0,width,width),scalp)
     fill.paste(image, (0, 0), mask)
     return encode(fill, quality=94)
 
 
-def clothing(lib, name, person):
+def clothing(lib, name, person, surface):
     image = lib.image(CLOTHING[name]).convert('RGB').resize((1024, 1024), Image.Resampling.LANCZOS)
     color = PALETTES[person.key][['knit', 'tee', 'coat'].index(name)]
     if name == 'tee':
@@ -55,6 +79,9 @@ def clothing(lib, name, person):
         fabric = image.crop(box).convert('L')
         fabric = fabric.point(lambda v: min(255, v * 1.20))
         image.paste(ImageOps.colorize(fabric, '#0c1222', color), box)
+        select=np.zeros((1024,1024),bool)
+        select[:435]=True
+        select[146:169,207:232]=False
         d = ImageDraw.Draw(image)
         ink = '#254b72' if person.key != 'qing' else '#fff1d7'
         for x in (215, 219, 223):
@@ -75,7 +102,7 @@ def clothing(lib, name, person):
         gray = gray.point(lambda v: min(255, v * level))
         fabric = ImageOps.colorize(gray, '#090d1c', color, whitepoint=167)
         image.paste(fabric, (0, 0), Image.fromarray(select.astype('uint8') * 255))
-    return encode(image, quality=90)
+    return encode(finish(image,name,person,surface,select),quality=95)
 
 
 def hair(lib, person):
@@ -106,6 +133,6 @@ def detail(lib, name, size):
         im = eye
     elif name.startswith('eyebrow'):
         alpha = im.getchannel('A')
-        im = ImageOps.colorize(alpha, '#6d4d42', '#291f20', blackpoint=36, whitepoint=245)
-        im.putalpha(alpha)
+        im = ImageOps.colorize(alpha, '#825947', '#392b26', blackpoint=36, whitepoint=247)
+        im.putalpha(alpha.filter(ImageFilter.GaussianBlur(1.62)))
     return encode(im.quantize(colors=128, method=Image.Quantize.FASTOCTREE), True)

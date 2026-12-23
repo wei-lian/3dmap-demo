@@ -1,5 +1,6 @@
 import { point, unit, wings, footprints, mainWings } from './buildings.js'
 import { hardscape, bridges, pitches, turf, streamMouth } from './grounds.js'
+import { entryPaths, entryPaving } from './approaches.js'
 import { directory, localWalks, services } from './directory.js'
 
 // 地图坐标按公开航拍、迎新图和卫星图目视配准，保留米制局部坐标，避免混用不同底图经纬度。
@@ -112,10 +113,11 @@ const additions=[
 // 独立返回站点，避免导览增加校外站点时改变智慧园区的路网。
 export function nanshanLayout() {
   const nodes=Object.fromEntries(Object.entries(sites).map(([id,p])=>[id,point(...p)]))
+  const entries=entryPaths(sites)
   const streets=routes.flatMap(([name,width,way])=>way.split(' ').slice(1).map(()=>({name,width:width*unit})))
   return {
     boundary,hills,water,track,courts,buildings:footprints,scale:1/unit,
     nodes,ways:routes.map(r=>r[2]),roadInfo:streets,wings,mainWings,details,additions,services,
-    extras:[],entrance:point(124,1),aprons:hardscape(),bridges,pitches,turf,unit
+    extras:[],entrance:point(124,1),entries,aprons:[...hardscape(),...entryPaving(entries)],bridges,pitches,turf,unit
   }
 }

@@ -275,9 +275,10 @@ def guarded(args):
     # They cannot load arbitrary user scenes or start an animation render.
     campus = args.command in ('campus-sample', 'campus')
     mascot = campus and args.command == 'campus-sample' and getattr(args,'mascot',False)
+    study = getattr(args, 'study', None) if mascot else None
     smoke = args.command == 'smoke' or campus
     if campus:
-        args.estimate_ram = max(args.estimate_ram, .78 if mascot else .48 if args.command == 'campus-sample' else 1.14)
+        args.estimate_ram = max(args.estimate_ram, 1.22 if study else .78 if mascot else .84 if args.command == 'campus-sample' else 1.17)
         args.timeout = min(args.timeout, cfg['timeout_seconds'])
     run = ROOT / 'reports/runs' / time.strftime('%Y%m%d-%H%M%S')
     run.mkdir(parents=True, exist_ok=False)
@@ -300,6 +301,7 @@ def guarded(args):
                        '--root', str(ROOT), '--run', str(run), '--mode', args.command]
             if mascot:
                 command += ['--mascot']
+                command += ['--study', study] if study else ['--form', args.form or 'child']
             if args.blend:
                 command += ['--blend', str(Path(args.blend).resolve())]
             if args.frames:
@@ -341,6 +343,10 @@ def guarded(args):
                     raise RuntimeError(f'Blender failed: exit {process.returncode}; see {run / "blender.log"}')
             audit = json.loads((run / 'audit.json').read_text(encoding='utf-8'))
             identity = 'campus-whale' if mascot else 'nanshan' if campus else audit['source']
+            if study:
+                identity = 'blue-guide-' + study
+            elif mascot and args.form in ('student', 'adult'):
+                identity += '-' + args.form
             source_key = hashlib.sha256((identity + args.command).encode()).hexdigest()[:16]
             previous_path = ROOT / 'reports/baselines' / (source_key + '.json')
             previous = json.loads(previous_path.read_text(encoding='utf-8')) if previous_path.exists() else None
@@ -369,11 +375,17 @@ def main():
     parser.add_argument('command', choices=['detect', 'smoke', 'check', 'preview', 'campus-sample', 'campus'])
     parser.add_argument('--blend')
     parser.add_argument('--mascot', action='store_true', help='bounded campus guide study only (campus-sample)')
+    parser.add_argument('--form', choices=('child','student','adult'), help='one built-in mascot only')
+    parser.add_argument('--study', choices=('clay','paint','rig'), help='one stage of the fixed blue guide character')
     parser.add_argument('--frames', help='explicit preview frames, e.g. 1,2,3; max 12 per invocation')
     parser.add_argument('--estimate-ram', type=float, default=0.25, help='incremental peak GiB from a measured sample')
     parser.add_argument('--estimate-disk', type=float, default=0.1, help='additional peak output/cache GiB')
     parser.add_argument('--timeout', type=int, default=180, help='bounded preview/check time budget')
     args = parser.parse_args()
+    if args.study and (args.form or not args.mascot):
+        parser.error('--study requires campus-sample --mascot without --form')
+    if args.form and not args.mascot:
+        parser.error('--form requires --mascot')
     if args.mascot and (args.command != 'campus-sample' or args.blend or args.frames):
         parser.error('--mascot accepts only the fixed campus-sample generator, no blend or frame arguments')
     if args.estimate_ram < 0 or args.estimate_disk < 0 or args.timeout < 1:

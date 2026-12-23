@@ -1,6 +1,7 @@
 """Athletics, terraced sports centre, campus paving and planted forecourt."""
 from math import pi, cos, sin
 from nanshan_garden import garden
+from nanshan_entry import METAL, STEEL, paired_doors, safety_rails
 from nanshan_mesh import Frame, WHITE, STONE, SHADOW, ROOF, DARK, CHALK, GLASS, CYAN, join_seams
 
 LINE='#f5f0d9'
@@ -128,6 +129,16 @@ def basketball(f,w,d):
         g.ring(-1.46,3.05,0,.24,.068,'#db4633',12)
 
 
+def curtain_bay(f,width,height,panes):
+    """Slim recessed lights between a deeper sill and head, seen from the inner court."""
+    f.panel(0,0,0,width,height,GLASS)
+    for k in range(1,panes):
+        f.box((k/panes-.5)*width,0,.051,.073,height,.127,METAL)
+    f.box(0,height*.236,.078,width,.081,.092,STEEL)
+    for side in (-1,1):
+        f.box(0,side*height/2,.053,width+.1,.147,.216,STONE)
+
+
 def stands(f):
     """West grandstand. Stepped green flanks, five seating bays and open press canopy."""
     for z in (165,307):
@@ -153,9 +164,20 @@ def stands(f):
     f.box(133.21,5.77,236,11.82,11.55,96,CHALK)
     f.box(128.24,8.92,236,2.16,4.54,87.7,'#52636d')
     for k in range(12):
-        f.box(127.12,9.09,196.4+k*7.21,.38,3.46,6.87,GLASS)
+        g=f.local(126.93,9.09,196.4+k*7.21,90)
+        g.box(0,0,-.24,6.87,3.46,.38,SHADOW)
+        curtain_bay(g,6.87,3.46,4)
+        f.box(121.86,11.437,196.4+k*7.21,10.54,.23,.24,STONE)
+        f.box(119.71,11.301,196.4+k*7.21,2.87,.084,.152,'lit:#d9dcd8')
     for z in (193.64,212,228.51,245.02,261.53,278.2):
         f.box(125.24,8.51,z,.56,6.67,.87,STONE)
+    for k in range(4):
+        z=236+16.51*(k-1.5)
+        for i in range(12):
+            f.box(117.24+i*.93,.607+i*.49,z,.47,.242,2.34,STONE)
+        for a in (117,120.43,123.86,126.95):
+            f.box(a,1.065+(a-117)*.527,z,.063,1.18,.061,STEEL)
+        f.beam((116.95,1.629,z),(127,6.926,z),.075,METAL)
     f.box(128.65,11.87,236,23.25,.78,95,WHITE,'#a5ae68')
     f.box(116.81,11.82,236,.68,1.08,95.23,WHITE)
     f.box(132.25,12.43,235,3.96,.42,32,WHITE,GLASS)
@@ -196,8 +218,10 @@ def sports_center(mesh,data):
             frame.box(0,h*.49,0,w-.36,.73,d-.53,STONE)
             for side in (-1,1):
                 for height in (h*.26,h*.72):
-                    frame.local(0,height,side*(d/2-2.58),0 if side>0 else 180).panel(
-                        0,0,0,w-4.55,h*.32,GLASS)
+                    opening=frame.local(0,height,side*(d/2-2.58),0 if side>0 else 180)
+                    curtain_bay(opening,w-4.55,h*.32,round((w-4.55)/1.63))
+                gallery=frame.local(0,h*.49+.93,side*(d/2-.24),0 if side>0 else 180)
+                safety_rails(gallery,w-.44,0,0,round(w/1.96))
     # Lift tower overlooking the north courtyard and the two tennis decks.
     f.box(165,9.67,197,7.35,19.26,7.27,WHITE,SHADOW)
     for j in range(6):
@@ -205,10 +229,15 @@ def sports_center(mesh,data):
     f.box(164,6.21,211,5.61,.43,26,WHITE,'#c3c9b2')
     for z in (207,222):
         f.box(164,3.05,z,.72,6.1,.72,WHITE)
+    for s in (-1,1):
+        safety_rails(f.local(164+2.72*s,6.99,211,90),25.95,0,0,14)
     # Green roof over the length of the south gallery. The upper landing reaches the stairs.
     f.box(209,3.51,258.3,78,6.75,16.67,CHALK)
     for i in range(12):
-        f.local(174+i*6,3.6,249.91,180).panel(0,0,0,5.23,4.93,GLASS)
+        court=f.local(174+i*6,0,249.91,180)
+        curtain_bay(court.local(0,3.6),5.23,4.93,4)
+        if i in (1,7,10):
+            paired_doors(court.local(0,.295,.195),4.46,3.25,detail=False)
     f.box(192.95,9.31,258,22.9,5.22,16.03,'#537438','#427533')
     railings(f.local(192.95,0,258),22.9,16.03,11.92)
     f.local(194,8.71,249.89,180).panel(0,0,0,4.91,3.59,GLASS)
@@ -220,6 +249,10 @@ def sports_center(mesh,data):
         x=194+2.53*side
         f.beam((x,7.37,250.65),(x,12.62,239.76),.24,WHITE,1.22)
         f.box(x,4.53,245,.41,9.1,.53,STONE)
+        x-=.19*side
+        for i in range(8):
+            f.box(x,7.53+.736*i,250.44-i*1.508,.078,1.064,.081,METAL)
+        f.beam((x,8.04,250.44),(x,13.192,239.884),.084,STEEL)
     outlines={}
     for pitch in data['pitches']:
         game=pitch['game']

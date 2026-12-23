@@ -27,24 +27,32 @@
 
 ## 在校园里行走
 
-点击“校园漫游”进入第一人称。也可以先点头像换装，再点“选好去漫游”跟随人物。南山默认从正门向校内出发。已选校内道路时从相应路面起步，已选校外街道时从相邻校门起步。点击“快速到达”总图中的编号或地点名可跳到正门、图书馆南山分馆、阳明湖等 12 处位置。
+点击“校园漫游”进入第一人称。也可以先点头像换装，再点“选好去漫游”跟随人物。南山默认从正门向校内出发。已选校内道路时从相应路面起步，已选校外街道时从相邻校门起步。点“选择目的地”，搜索或选择 45 个校内地点。默认沿路自动行走，地面箭头、转向提示、小地图和剩余距离同步更新。切到“快速到达”可跳到正门、图书馆南山分馆、阳明湖等 12 处位置。
+
+在手绘图规划校内路线后，点“在 3D 中自动行走”。已经出发时，点“在 3D 中继续行走”会带上当前位置和剩余经停点。手绘线穿过正门花坛时，3D 会就近接入可行走路面。遇到不可通行的起点会显示提示。
 
 |操作|电脑|触屏|
 |---|---|---|
 |前进、后退、横移|W、A、S、D 或方向键|左下摇杆|
 |转向或抬头|拖动画面，Q、E 左右转向|另一只手拖动画面|
-|快走|按住 Shift|“快走”|
+|跑步，陆游为快走|按住 Shift|“跑步”或“快走”|
+|暂停或继续自动行走|P|点击路线提示里的暂停或继续|
+|自行接管|按移动键|推摇杆|
 |切换视角|C，第三人称可用滚轮调距离|右上角的人称按钮|
-|挥手、复位、退出|F、R、Esc|挥手、复位和退出按钮|
+|挥手或点头、鞠躬、复位、退出|F、B、R、Esc|动作、复位和退出按钮|
 |面朝正北|点击漫游小地图|轻触小地图|
 
-左上显示朝向、当前位置、邻近街道和已走距离。三维中的 13 处双面指路牌按目的地的相对方位绘制，属于虚拟导览设施，不能据此推断现场有相同路牌。围墙、楼体、门柱、水面、护栏和部分设施会阻挡人物。教学区北路接寅初路时从短桥东头绕行。距离为场景估算，不提供 GPS 导航。
+左上显示朝向、当前位置、邻近街道和已走距离。35 处建筑终点按外观模型延伸到门前，停下后转向门牌，楼内仍通过“查看模拟楼层”浏览。1 号教学楼保留开敞门廊。公寓入口朝向、门位、院内通道和门牌按现有楼体开间推定，未逐门实测。三维中的 13 处双面指路牌按目的地的相对方位绘制，属于虚拟导览设施，不能据此推断现场有相同路牌。围墙、楼体、门柱、水面、护栏和部分设施会阻挡人物。教学区北路接寅初路时从短桥东头绕行。距离为场景估算，不提供 GPS 导航。
 
 ## 换装和批量导出
 
-- 六位成人角色分读书会、跑步社和摄影社三组。许言、苏禾、林川、陆晴、顾辰、沈月各有独立体型、脸型和发型。长袖衬衫、校园短袖、工装外套可配眼镜、耳机或无配饰。小蓝鲸依据用户提供的公司形象单独制作，有领巾裙装、海军背带裙和运动套装。
-- 点头像打开“选择漫游角色”，可旋转、切换正背面和预览动作。“导出模型”支持当前 GLB、当前角色 3 套、三男三女共 6 人、六人全套 18 款。批量 ZIP 含中文清单和素材说明，成人套装保留每人选定的配饰。动作包括待机、原地走路与挥手。人物为实时半写实角色，五官和头发按游戏视距制作。
-- 成人角色采用 [MakeHuman HM08 及系统素材](https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html)的 CC0 数据，生成和复验步骤见[角色制作说明](../../blender-workflow/scripts/students/README.md)。[小蓝鲸可编辑工程](../../blender-workflow/scenes/campus-whale_v004.blend)保留关节层级、关键帧与服装部件。品牌形象权利归原权利人。
+[衣纹调整前后](campus-textiles.jpg) · [本机全身图鉴](../../artifacts/campus-living-20261223/characters-28.jpg) · [本机衣料特写](../../artifacts/campus-living-20261223/textiles-28.jpg)
+
+- 六位成人角色分读书会、跑步社和摄影社三组。许言、苏禾、林川、陆晴、顾辰、沈月各有独立体型、脸型和发型。长袖衬衫、校园短袖、工装外套分别使用细格纹、浅水波和人字斜纹，可以搭配眼镜、耳机或挂绳证。小蓝鲸按用户提供的蓝帽、圆眼镜和蓝裙立绘制作，儿童、学生、成人各有三套服装。背面、发束内侧和遮挡处按单张立绘补全。
+- 陆游使用用户提供的竹笠持书模型。加深原有梅花卷云暗纹，保留五张贴图和四段动作。漫游选用陆游后，正门附近的同名行人暂时隐藏。陆游的动作按钮为站立、行走与点头，保留书卷和长衫。学生与小蓝鲸有待机、原地走路、挥手、跑步与鞠躬。
+- 点头像进入“选择漫游角色”，用“全身”“近看”“衣纹”切换镜头，拖拽旋转或点正、侧、背查看纹样。滚轮或双指可放大到 2.6 倍，双指同时移动可平移。双击画面或重选当前取景恢复缩放。“角色复位”回到初始全身视角。
+- “导出模型”可选当前 GLB、当前角色 3 套、三男三女共 6 人、六人全套 18 款、小蓝鲸 9 款或全角色 28 款。批量 ZIP 含中文清单 manifest.json、素材说明 CREDITS.txt 和独立 GLB。颜色图、织物法线和动作都在文件内，换装不会改动原始母版。
+- 成人角色采用 [MakeHuman HM08 及系统素材](https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html)的 CC0 数据，生成和复验步骤见[角色制作说明](../../blender-workflow/scripts/students/README.md)。[小蓝鲸织纹绑定工程](../../blender-workflow/scenes/blue-guide-rig_v004.blend)是静态 Rigify 版本，保留自然 A-Pose，不带正式动作、表情和关键帧。校园版单独复用网页动作模板。品牌形象权利归原权利人。
 - 漫游天气和表面细节使用 [Poly Haven 的 CC0 素材](https://polyhaven.com/license)。天空来自 [Kloofendal 48d Partly Cloudy](https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky)，路面、石材及草地纹理由 [Asphalt 01](https://polyhaven.com/a/asphalt_01)、[Asphalt 02](https://polyhaven.com/a/asphalt_02)、[Concrete Floor 02](https://polyhaven.com/a/concrete_floor_02)、[Grass Path 2](https://polyhaven.com/a/grass_path_2) 和 [Aerial Grass Rock](https://polyhaven.com/a/aerial_grass_rock) 转码合成。天空和纹理均为通用配景，未在校园实地采集。
 
 ## 先看这几处
@@ -70,6 +78,6 @@
 ## 修改布局
 
 1. 在 [buildings.js](../../src/views/campus/nanshan/buildings.js) 按局部米制修改长轴、进深、朝向、层高及底高。原点在寅初路与元培南路交叉口，X 向东，Z 向南。1 米约为 0.79 个地图单位，换算由 `point()` 完成。一个编号可对应若干翼楼、门廊和连廊。
-2. 在 [layout.js](../../src/views/campus/nanshan/layout.js) 维护校界、道路和水体，在 [directory.js](../../src/views/campus/nanshan/directory.js) 维护楼号、搜索名和门前步行节点。楼体中心、标签位置及路线停靠点各有用途。
+2. 在 [layout.js](../../src/views/campus/nanshan/layout.js) 维护校界、道路和水体，在 [directory.js](../../src/views/campus/nanshan/directory.js) 维护楼号、搜索名和路口站点。[approaches.js](../../src/views/campus/nanshan/approaches.js) 记录门位、步行终点和接驳铺装。楼体中心、标签位置及路线停靠点各有用途。
 3. [grounds.js](../../src/views/campus/nanshan/grounds.js) 管理场地、运动平台、球场和桥梁，[garden.js](../../src/views/campus/nanshan/garden.js) 管理湖岸和山径，[neighborhood.js](../../src/views/campus/nanshan/neighborhood.js) 管理校外示意环境。各视角在 [views.js](../../src/views/campus/nanshan/views.js)。
 4. [手绘入口](../../src/views/campus/nanshan-details.vue) 负责 SVG 分层，三维造型位于 [Blender 生成脚本](../../blender-workflow/scripts/)。改变三维布局后按[制作说明](../../blender-workflow/README.md)重建、检查、比对模型库并运行回归测试。保留 `nanshan.glb` 给其他校区使用。

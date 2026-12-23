@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { point,unit } from '../nanshan/buildings.js'
 import { gatePoint } from './ground.js'
+import { turf } from '../nanshan/grounds.js'
 import { bearing,headingName } from '../navigation/streets.js'
 
 // 虚拟导览牌避开通行带，正反面分别计算目的地的实际相对方位。不是现场路牌的测绘点。
@@ -72,8 +73,40 @@ function face(ctx,x,y,sign,reverse){
   ctx.restore()
 }
 
+// 楼名放在入口双扇门的上亮窗上，朝向和自动行走的落点共用同一条法线。
+// 高度与进深取自 Blender 门框，偏移两厘米避开玻璃面。仅用于漫游导览。
+export function doorSignPlan(campus){
+  const mounts={lab:[2.877,.83],east:[2.838,.237],food:[3.554,.062]}
+  return Object.entries(campus.entries).map(([id,{line,door:[x,z]}])=>{
+    const [a,b]=line.at(-1),d=Math.hypot(a-x,b-z)
+    const nx=(a-x)/d,nz=(b-z)/d
+    const dorm=id==='dorm'||id.startsWith('apt')
+    const modern=['apt11','apt12','apt13','apt14'].includes(id)
+    const [height,depth]=mounts[id]??(dorm?[modern?2.624:2.509,.233]:[2.889,.224])
+    const name=campus.places[id].name.split(' · ').at(-1)
+    return {name,nx,nz,x:x+nx*depth*unit,z:z+nz*depth*unit,y:turf+height*unit}
+  })
+}
+
+function entryName(ctx,x,y,name){
+  ctx.save()
+  ctx.translate(x,y)
+  ctx.scale(1,64/36)
+  ctx.fillStyle='#0a464c'
+  ctx.fillRect(0,0,256,36)
+  ctx.strokeStyle='#dac89c'
+  ctx.lineWidth=1.1
+  ctx.strokeRect(4,2.4,248,31.2)
+  ctx.fillStyle='#fff9e9'
+  ctx.textAlign='center'
+  ctx.textBaseline='middle'
+  ctx.font='bold 23px "Microsoft YaHei",sans-serif'
+  ctx.fillText(name,128,18,222)
+  ctx.restore()
+}
+
 // 共享一张文字图集与一组实例化支柱，只在近地视角中出现。
-export function wayfindingSigns(scene,ground,signs){
+export function wayfindingSigns(scene,ground,signs,campus){
   const group=new T.Group()
   group.name='虚拟校园导览牌'
   const canvas=document.createElement('canvas')
@@ -108,6 +141,18 @@ export function wayfindingSigns(scene,ground,signs){
       }
       indices.push(start,start+1,start+2,start,start+2,start+3)
     }
+  })
+  // 一块路牌的图集空间能容纳八块门牌。共用顶点缓冲和材质，远处由深度测试遮挡。
+  if(campus)doorSignPlan(campus).forEach(({name,nx,nz,x,y,z},i)=>{
+    const cell=2*signs.length+Math.floor(i/8)
+    const u=cell%4*512+i%2*256,v=Math.floor(cell/4)*256+Math.floor(i%8/2)*64
+    entryName(pen,u,v,name)
+    const start=vertices.length/3
+    for(const [a,b] of [[-1,-1],[1,-1],[1,1],[-1,1]]){
+      vertices.push(x+a*nz*1.225*unit,y+b*.171*unit,z-a*nx*1.225*unit)
+      coords.push((u+128+a*127)/2048,1-(v+32-b*31)/2048)
+    }
+    indices.push(start,start+1,start+2,start,start+2,start+3)
   })
   const geometry=new T.BufferGeometry()
   geometry.setAttribute('position',new T.Float32BufferAttribute(vertices,3))

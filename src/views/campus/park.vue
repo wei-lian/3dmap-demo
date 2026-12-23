@@ -128,6 +128,25 @@ function startWalk(mode='first'){
     console.error(e)
   }
 }
+function walkHere(id){
+  if(!nanshan||!Object.hasOwn(campus.places,id))return
+  reset()
+  startWalk('third')
+  walk.value?.navigate(id)
+}
+// 手绘地图沿用在途坐标与剩余经停顺序，只接受南山校内地点。消费一次参数，退出后不重复启动。
+function resumeTrip(){
+  if(!nanshan||typeof route.query.walk!=='string'||!scene)return
+  const ids=route.query.walk.split(',')
+  const raw=route.query.start
+  if(raw!==undefined&&(typeof raw!=='string'||!/^\d+(?:\.\d+)?,\d+(?:\.\d+)?$/.test(raw)))return
+  const start=raw?.split(',').map(Number)
+  if(!ids.length||ids.length>campus.sites.length+1||ids.some(id=>!Object.hasOwn(campus.places,id)))return
+  if(start&&!start.every(n=>Number.isFinite(n)&&n<=1200))return
+  startWalk('third')
+  walk.value?.navigate(ids,start)
+  router.replace({query:{...route.query,walk:undefined,start:undefined}})
+}
 function endWalk(){
   scene?.endWalk()
   walk.value=null
@@ -140,6 +159,7 @@ function applyLook(value){
   walk.value.showCharacter()
 }
 watch(choosing,open=>walk.value?.pause(open))
+watch([()=>route.query.walk,()=>route.query.start],resumeTrip)
 function reset() {
   if(walk.value)endWalk()
   street.value=''
@@ -293,6 +313,7 @@ onMounted(async () => {
   if (object.value) focus(object.value)
   else if (typeof route.query.object === 'string') selectSpatial(route.query.object)
   initStreet()
+  resumeTrip()
   window.addEventListener('keydown', hotkey)
 })
 onBeforeUnmount(() => {
@@ -342,6 +363,9 @@ onBeforeUnmount(() => {
     <SpatialPanel v-if="object" :key="object.id" :title="object.name" :category="categories[object.type]"
       :back-label="object.parent?'返回 '+objectParent?.name:''" :locate="true"
       @close="reset" @back="returnToParent" @locate="stop(); explorer.focusObject(object.id)">
+      <button v-if="nanshan&&object.site&&campus.places[object.site.id]" class="bridge-action walking-link" @click="walkHere(object.site.id)">
+        <Footprints/>自动走到这里<ChevronRight/>
+      </button>
       <BuildingDetail v-if="object.type==='building'||object.type==='floor'||object.type==='hotspot'" :object="explorer.getObjectInfo(guideId)" :tick="tick" @select="selectSpatial">
         <button v-if="nanshan&&object.type==='building'" class="bridge-action exterior-action" :aria-pressed="exterior" @click="toggleExterior">
           <GalleryVerticalEnd v-if="exterior"/><Building2 v-else/>

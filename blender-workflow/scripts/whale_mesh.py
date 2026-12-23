@@ -56,6 +56,7 @@ class Part:
         self.name, self.parent, self.pivot = name, parent, pivot
         self.outfit, self.role = outfit, role
         self.points, self.faces, self.colors = [], [], []
+        self.accessory = ''
 
     def vertex(self, p, color):
         self.points.append(sub(p, self.pivot))

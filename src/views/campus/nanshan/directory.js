@@ -40,7 +40,7 @@ export function searchNanshan(sites,query) {
     if(digits && n && Number(digits)!==n)return false
     const housing=p.id==='dorm'||p.id.startsWith('apt')
     const keywords=n ? (housing ? ['宿舍'+n,'公寓'+n,'学生公寓'+n+'幢'] : [n+'号楼',n+'号教学楼','教学楼'+n]) : []
-    return [p.name,p.alias,aliases[p.id],p.profile?.service,...keywords].some(s=>s&&clean(s).includes(key))
+    return [p.name,p.alias,aliases[p.id],p.profile?.service,p.category,p.id,...keywords].some(s=>s&&clean(s).includes(key))
   })
 }
 

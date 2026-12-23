@@ -140,8 +140,10 @@ def sample_scene(place, decor, data):
     pavement.box((0,-.3,-10),(320,.6,144),'#889497')
     pavement.box((0,-.32,45),(320,.66,28),'#485567')
     pavement.box((792,data['turf']-.5,190),(475,1,392),'#98aa7d')
+    pavement.box((444,data['turf']-.5,156),(116,1,82),'#d1cfc2')
+    pavement.box((812,data['turf']-.5,473),(110,1,76),'#d1cfc2')
     decor(pavement)
-    for name in ('hall','lab','class','east'):
+    for name in ('hall','lab','class','east','library','dorm'):
         x,z=data['centers'][name]
         place('shell_'+name,(x,0,z))
     for name in ('pavilions','academic'):
@@ -149,6 +151,9 @@ def sample_scene(place, decor, data):
     return [
         ('Gate', (941,69,26), (786,13.8,175), 111),
         ('Laboratory', (893,64,484), (824,21,258), 126),
+        ('ReadingRoom', (450,5.9,190), (444.26,3.75,165.39), 11.74),
+        ('ResidenceDoor', (803,6,441), (811.61,3.48,465.59), 10.68),
+        ('Caizhen', (783,5.6,217.4), (763.42,3.56,222.79), 11.6),
         ('Street', (154,114,245), (0,24,-22), 356),
         ('Courtyard', (-130,146,-300), (0,27,-20), 367),
         ('Avenue', (32,27,79), (0,8,11), 104),
@@ -192,7 +197,7 @@ def students(place, origins, poses=None):
 
 
 def render_previews(root, run, source, kit, names, views, sample):
-    expected = (['Gate','Laboratory','Street','Courtyard','Avenue','Students','StudentsBack'] if sample else
+    expected = (['Gate','Laboratory','ReadingRoom','ResidenceDoor','Caizhen','Street','Courtyard','Avenue','Students','StudentsBack'] if sample else
                 ['Campus','Gate','Sports','Reverse','Promenade','Street'])
     if views != expected:
         raise ValueError('Unexpected preview camera list')
@@ -247,12 +252,17 @@ def main():
     parser.add_argument('--run', type=Path)
     parser.add_argument('--mode')
     parser.add_argument('--mascot', action='store_true')
+    parser.add_argument('--study', choices=('clay','paint','rig'))
+    parser.add_argument('--form', choices=('child','student','adult'), default='child')
     args = parser.parse_args(sys.argv[sys.argv.index('--') + 1:])
     root, run = args.root, args.run
     sample = args.mode == 'campus-sample'
+    if sample and args.mascot and args.study:
+        from blue_guide.workshop import produce
+        return produce(root,run,args.study)
     if sample and args.mascot:
         from whale_study import assemble
-        return assemble(root, run)
+        return assemble(root, run, args.form)
     # Same procedural inputs can resume after interruption. Any manual edit of
     # the saved project invalidates the cache and is preserved in its own file.
     folder = root / 'scenes'

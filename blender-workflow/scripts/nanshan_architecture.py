@@ -3,6 +3,7 @@ from math import ceil
 from nanshan_mesh import (Frame, WHITE, CHALK, STONE, SHADOW, SILL, ROOF, DARK, GLASS, CYAN, STRIP,
                           glazing, parapet, end_faces, long_faces)
 from nanshan_gate import entrance
+from nanshan_entry import paired_doors, canopy, postal_counter, safety_rails, METAL
 
 
 def roof_plant(f,w,d,h,large):
@@ -50,7 +51,9 @@ def laboratory(f,w,d,h,n):
             g.panel(x,h*.5,.64,width-.58,h-.4,GLASS)
             for j in range(n):
                 g.panel(x,(j+.3)*level,.7,width-.49,.18,CYAN)
-            g.box(x-width*.4,h*.5,.69,.11,h,.14,SILL)
+            for side_bar in (-1,1):
+                g.box(x+side_bar*width*.406,h*.5,.69,.11,h,.14,SILL)
+                g.box(x+side_bar*width*.157,h*.5,.682,.059,h-.36,.11,METAL)
         for sign in (-1,1):
             lane=(w/2-8)/8
             for k in range(8):
@@ -75,7 +78,11 @@ def laboratory(f,w,d,h,n):
         for j in range(1,n):
             g.box(0,j*level,.08,w-.62,.15,.33,SILL)
         g.box(0,3.51,1,7.65,.38,3.57,STONE)
-        g.panel(0,1.58,.77,4.56,3.02,CYAN)
+        paired_doors(g.local(0,.104,.77),4.56,3.02)
+        canopy(g,7.65,2.74,3.42)
+        for k in (-1,1):
+            g.box(k*2.631,1.689,1.641,.161,3.379,.25,METAL)
+            g.box(k*2.631,1.723,1.783,.073,3.07,.086,SILL)
         g.box(0,3.57,2.8,6,.14,.09,STRIP)
     for end,depth in end_faces(f,w,d):
         stair_end(end,depth,h,n,'tower')
@@ -133,12 +140,27 @@ def caizhen(f,w,d,h,n,extension):
             screen.box(0,level*h/n,.12,span-trim,.21,.18,SHADOW)
         for k in range(count+1):
             at=step*(k-count*.5)
-            screen.box(at,h*.4,.54,.48,h*.8,1.22,WHITE)
+            base=3.61 if j==1 and abs(at)<2.55 else 0
+            screen.box(at,(h*.8+base)/2,.54,.48,h*.8-base,1.22,WHITE)
             screen.box(at,h*.905,.18,.15,h*.19,.26,'#55534d')
         g.box(0,h*.8,.54,span+.55,.59,1.4,CHALK)
-        g.box(0,.56,.22,span+.48,1.12,1.19,STONE)
+        if j==1:
+            # The east forecourt faces the road. The centre of the screen is at (98,54.16).
+            for a,b in ((-span/2-.24,u-2.55),(u+2.55,span/2+.24)):
+                g.box((a+b)/2,.56,.22,b-a,1.12,1.19,STONE)
+            paired_doors(screen.local(0,.175,.178),4.74,2.91)
+            screen.box(0,.082,1.35,5.66,.186,3.82,STONE,CHALK)
+            screen.box(0,3.56,1.48,7.73,.28,3.96,WHITE,STONE)
+            canopy(screen,7.73,3.41,3.51)
+        else:
+            g.box(0,.56,.22,span+.48,1.12,1.19,STONE)
         if j<2:
             screen.box(0,h*.81,1.26,7.12,.14,.12,STRIP)
+        for k in range(count):
+            at=step*(k+.5-count*.5)
+            screen.panel(at,h*.828,.184,step-.18,.124,STONE)
+            if not k%3:
+                screen.box(at,h*.917,.194,.092,h*.141,.123,METAL)
     f.box(w-1.56,h*.4,1.56,5.49,h*.8,5.49,CHALK)
     for j in range(1,9):
         f.box(w-1.56,j*h*.8/9,1.56,5.51,.032,5.51,SILL)
@@ -167,7 +189,32 @@ def caizhen(f,w,d,h,n,extension):
         terrace.slab(-1,1.03,k*2.99-7.47,1.35,1.89,DARK)
 
 
-def apartment(f,w,d,h,n,modern,active):
+def residence_entry(g,width,rise):
+    """Recess the doors behind the canopy. Retain the lintel and flanking glazed lights."""
+    door=min(width-.54,4.18)
+    paired_doors(g.local(0,rise,.174),door,2.48)
+    if width>door+1:
+        for sign in (-1,1):
+            g.panel(sign*(width+door)*.25,1.65,.122,(width-door)*.5-.38,2.51,CYAN)
+    g.box(0,3.223,1.03,width+.31,.195,2.56,STONE,WHITE)
+    canopy(g,width+.31,2.29,3.186)
+    g.box(0,.089,1.362,width-.21,.198,2.76,STONE,SHADOW)
+    if rise>.33:
+        g.box(0,.234,1.108,width-.27,.136,2.35,WHITE,STONE)
+
+
+def rail_runs(count,gaps):
+    """Half-open intervals of balcony bays, with no rail across a doorway."""
+    first=0
+    for left,right in sorted(gaps):
+        if first<left:
+            yield first,left
+        first=right
+    if first<count:
+        yield first,count
+
+
+def apartment(f,w,d,h,n,modern,active,postal=False,entry=None):
     """Six-storey balcony rows or the taller blue-glass student residences."""
     mat='#d5dce0' if modern else CHALK
     band='#86939e' if modern else '#ccd2d2'
@@ -176,6 +223,18 @@ def apartment(f,w,d,h,n,modern,active):
     count=round((w-6)/(3.56 if modern else 3.87))
     bay=(w-6)/count
     for side,g in enumerate(long_faces(f,d)):
+        counter=postal and side==0
+        gaps=[(10,13)] if counter else []
+        direction=1 if side==0 else -1
+        if entry and entry['side']==direction:
+            # Door centres and the walkable stops come from the same local facade coordinates.
+            center=count*.5+entry['along']*direction/bay
+            start=round(center-.5) if abs(center-round(center))>.4 else round(center)-1
+            end=round(center*2)-start
+            if start<0 or end>count or abs((start+end)*.5-center)>.001:
+                raise ValueError('Entrance does not align with balcony bays')
+            gaps.append((start,end))
+            residence_entry(g.local(entry['along']*direction),(end-start)*bay,.391 if modern else .276)
         full=side==0 or modern
         depth=1.22 if modern else 1.43
         g.panel(0,h/2,.04,w-5.1,h-.22,'#82939e' if modern else '#84949d')
@@ -184,6 +243,8 @@ def apartment(f,w,d,h,n,modern,active):
             g.box(0,y+.16,depth*.47 if full else .16,w+.08,.46 if modern else .23,depth+.22 if full else .62,band)
             for i in range(count):
                 u=bay*(i+.5-count/2)
+                if not j and any(a<=i<b for a,b in gaps):
+                    continue
                 g.panel(u,y+.54*step,.085,bay-.26,step*.76,glazing(i,j,side))
                 if not full:
                     continue
@@ -201,10 +262,16 @@ def apartment(f,w,d,h,n,modern,active):
                     g.panel(u+.74,y+.69,depth+.132,.73,.52,SHADOW)
                     if (i+j)%5==0:
                         g.panel(u-.46,y+1.28,.29,1.11,1.14,['#c5d9db','#859aac','#bd9891'][i%3])
-            if full:
+            if counter and not j:
+                postal_counter(g.local(4*bay,0,.048),bay)
+            if full and not j and gaps:
+                for i,k in rail_runs(count,gaps):
+                    g.box(bay*((i+k-count)/2),1.48 if modern else 1.08,depth+.1,bay*(k-i),.092,.11,DARK)
+            elif full:
                 g.box(0,y+(1.48 if modern else 1.08),depth+.1,w-5.85,.092,.11,DARK)
         for k in range(count+1):
-            g.box(bay*(k-count*.5),h/2,depth*.43 if full else .1,.34 if modern else .24,h,depth+.22 if full else .34,mat)
+            start=step if any(a<k<b for a,b in gaps) else 0
+            g.box(bay*(k-count*.5),(h+start)/2,depth*.43 if full else .1,.34 if modern else .24,h-start,depth+.22 if full else .34,mat)
         for sign in (-1,1):
             g.box(sign*(w/2-1.47),h/2,.46,2.99,h,1.43,mat)
             if not modern:
@@ -240,6 +307,14 @@ def canteen(f,w,d,h,active):
     front.box(0,h/2,-1.82,w+.62,.56,6.21,WHITE,STONE)
     front.panel(0,h/2+.79,1.31,w,1,'window:#6d8891')
     front.box(0,h/2+1.38,1.31,w,.12,.15,DARK)
+    safety_rails(front,w,h/2+.799,1.377,count*5)
+    for k in range(count):
+        u=(k+.5)*step-w/2
+        if k%2==0:
+            paired_doors(front.local(u,.39,-4.638),4.52,3.411)
+        front.box(u,h/2-.338,-1.82,step-.98,.169,.249,METAL)
+        for side in (-1,1):
+            front.box(u+side*step*.214,h/2-.459,-1.692,1.621,.043,.18,'warm:#d1cec0')
     front.box(0,.18,-.52,w+.63,.38,9.84,STONE)
     for i in range(count+1):
         u=i*step-w/2
@@ -305,15 +380,23 @@ def classroom(f,w,d,h,n,v,active):
                         g.panel(u,y+step*.55,.105,.085,step*.61,STONE)
                         g.panel(u,y+step*.71,.118,bay*.8,.086,SILL)
             if not simple:
-                g.box(0,y+step*.2,.18,w-1,.14,.68,CHALK)
+                if j:
+                    g.box(0,y+step*.2,.18,w-1,.14,.68,CHALK)
+                else:
+                    for s in (-1,1):
+                        g.box(s*(w+4)/4,y+step*.2,.18,(w-6)/2,.14,.68,CHALK)
                 if side and j:
                     g.box(0,y,.53,w-1,.25,1.38,STONE)
                     g.box(0,y+1,1.18,w-1,.134,.118,DARK)
         if simple:
             continue
         for k in range(count+1):
-            g.box(bay*(k-count/2),h/2,.19,.39,h,.87 if not side else 2.03,WHITE)
+            x=bay*(k-count/2)
+            base=3.72 if abs(x)<2.55 else 0
+            g.box(x,(h+base)*.5,.19,.39,h-base,.87 if not side else 2.03,WHITE)
         g.box(0,3.61,1.61,9.43,.39,4.22,STONE)
+        paired_doors(g.local(0,.461,.164),4.521,2.675)
+        canopy(g,9.43,3.675,3.45)
         for s in (-1,1):
             g.box(s*3.89,1.83,2.64,.45,3.67,.46,WHITE)
         for i in range(3):
@@ -321,9 +404,14 @@ def classroom(f,w,d,h,n,v,active):
         if active:
             g.box(0,3.63,3.74,8,.17,.12,STRIP)
         if kind=='library':
-            g.box(0,h*.57,.67,11.22,h*.8,1.51,GLASS)
+            g.box(0,(h*.97+3.756)/2,.67,11.22,h*.97-3.756,1.51,GLASS)
+            for s in (-1,1):
+                g.box(s*4.12,1.85,.67,2.98,3.1,1.51,GLASS)
+            for k in range(1,n):
+                g.box(0,k*step+.251,1.465,11.14,.12,.141,METAL)
             for k in range(6):
-                g.box((k-2.5)*2.08,h*.56,1.64,.48,h*.83,.64,WHITE)
+                bottom=3.76 if k in (2,3) else 0
+                g.box((k-2.5)*2.08,(h*.975+bottom)/2,1.64,.48,h*.975-bottom,.64,WHITE)
             g.box(0,h,1.16,12.24,.64,2.16,CHALK)
     for end,depth in end_faces(f,w,d):
         stair_end(end,depth,h,n,kind)
@@ -342,7 +430,7 @@ def whole_campus(make,data,sample=False):
     u=data['unit']
     for v in data['wings']:
         key,kind=v['id'],v['kind']
-        if sample and key not in ('hall','lab','east','class','teaching3','teaching5','science-walk','gate-link'):
+        if sample and key not in ('hall','lab','east','class','library','dorm','teaching3','teaching5','science-walk','gate-link'):
             continue
         active=key in centers
         if key=='hall':
@@ -362,7 +450,8 @@ def whole_campus(make,data,sample=False):
                 other=next(t for t in data['wings'] if t['kind']=='fins' and t['d']>t['w'])
                 caizhen(f,w,d,h,n,other['d']/u)
         elif kind in ('apartment','highrise'):
-            apartment(f,w,d,h,n,kind=='highrise',active)
+            entry=data['entries'].get(key) if key!='apt14' or v['angle']==0 else None
+            apartment(f,w,d,h,n,kind=='highrise',active,key=='apt12',entry)
         elif kind=='dining':
             canteen(f,w,d,h,active and w>50)
         else:

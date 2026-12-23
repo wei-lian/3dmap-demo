@@ -7,6 +7,7 @@ import { point, unit, offset, gateArc } from '../src/views/campus/nanshan/buildi
 import { createGround, gatePoint } from '../src/views/campus/roam/ground.js'
 import { facing, motionVector, stopsFor, streetHere, streetStart } from '../src/views/campus/roam/places.js'
 import { signPlan } from '../src/views/campus/roam/signs.js'
+import { distantCrowd } from '../src/views/campus/roam/crowd.js'
 import { extraWalks } from '../src/views/campus/roam/classmates.js'
 import { planTraffic, walkOnSidewalk } from '../src/views/campus/scene.js'
 import { walkingVisibility } from '../src/views/campus/roam/visibility.js'
@@ -101,10 +102,10 @@ test('第三人称相机靠近障碍时收回，远离障碍后放开',()=>{
   assert.ok(local.advance(local.stand(x,z),5*unit,0).x<x+unit*1.5)
 })
 
-test('三位原行人与三位新增同学完整转弯无碰撞，全程与铺装面等高',()=>{
+test('南山 38 位行人完整转弯无碰撞，全程与铺装面等高',()=>{
   const traffic=planTraffic(campus.streets,{walkways:site.walkways})
-  const ways=[...traffic.filter(p=>p.pedestrian).map(p=>p.walkway),...extraWalks(site.walkways)]
-  assert.equal(ways.length,6)
+  const ways=[...traffic.filter(p=>p.pedestrian).map(p=>p.walkway),...extraWalks(site.walkways,campus)]
+  assert.equal(ways.length,38)
   for(const way of ways){
     const cycle=2*(way.end-way.start-1.6)+Math.PI*1.6
     for(let t=0;t<cycle;t+=.06){
@@ -164,4 +165,24 @@ test('行走时仅裁去视锥外的静态面，退出或刷新阴影后恢复�
     assert.deepEqual([...g.index.array],indices)
     assert.equal(g.index.updateRanges.length,0)
   }
+})
+
+test('近景与远景行人按整体判定视野，转向时保留视野边缘的动作和帽檐',()=>{
+  const batch=distantCrowd(new Group(),null,2)
+  const camera=new PerspectiveCamera(60,1,.05,60)
+  camera.position.y=1.3
+  camera.updateMatrixWorld()
+  batch.begin(camera)
+  const front=new Vector3(0,0,-8)
+  const back=new Vector3(0,0,8)
+  assert.ok(batch.inView(front))
+  assert.ok(!batch.inView(back))
+  assert.ok(batch.inView(new Vector3(5,0,-8)))
+  assert.ok(!batch.inView(new Vector3(8,0,-8)))
+  camera.rotation.y=Math.PI
+  camera.updateMatrixWorld()
+  batch.begin(camera)
+  assert.ok(!batch.inView(front))
+  assert.ok(batch.inView(back))
+  batch.end()
 })

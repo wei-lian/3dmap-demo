@@ -37,12 +37,12 @@ class Trim:
                 self.xyz.append(center + size * np.array([sin(pitch), cos(pitch) * cos(t), cos(pitch) * sin(t)]))
         self.bridge(12, steps, start)
 
-    def flush(self, kit, title, material, kind):
+    def flush(self, kit, title, material, kind, bone='head', outfit=''):
         influences = np.zeros((len(self.xyz), len(self.rig.index)))
-        influences[:, self.rig.index['head']] = 1.
+        influences[:, self.rig.index[bone]] = 1.
         ids = np.array(self.faces)
         mesh = Surface(np.array(self.xyz), None, np.stack((ids, ids), axis=2), influences)
-        kit.surface(title, mesh, material, accessory=kind)
+        kit.surface(title, mesh, material, accessory=kind, uniform=outfit)
 
 
 def make_accessories(kit, rig, hair):

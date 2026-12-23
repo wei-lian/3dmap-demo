@@ -108,10 +108,7 @@ def arms(arm,fore,s):
                (.47,.062,.057),(.516,.061,.068),(.552,.061,.06)],
               lambda p,a,i:SHADOW if i in (0,2) else '#fafbff',16,
               lambda p,a,i:(p[0]+s*.158,p[1],p[2]+.013*(1-i/6)))
-    fore.ball((s*.158,.389,.013),(.04,.054,.037),SKIN)
-    fore.ball((s*.15,.393,.045),(.02,.033,.019),'#ffd4c5',12,7)
-    for j in range(3):
-        fore.ball((s*(.14+j*.017),.355,.007),(.014,.019+j*.002,.022),SKIN,9,5)
+
 
 
 def legs(thigh, shin, shoe, x):
@@ -136,7 +133,7 @@ def legs(thigh, shin, shoe, x):
     shoe.ball((x,.071,-.062),(.028,.018,.009),'#65c5ed',12,6)
 
 
-def character():
+def child_character():
     parts = {}
     def joint(name,parent,pivot,outfit='',role='Base'):
         parts[name] = Part(name,parent,pivot,outfit,role)
