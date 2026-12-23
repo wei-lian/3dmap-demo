@@ -4,7 +4,7 @@ export const router = createRouter({
   history: createWebHashHistory(),
   routes: [
     { path: '/', redirect: '/overview' },
-    { path: '/campus', name: 'campus', component: () => import('./views/campus/park.vue'), meta: { title: '3D 智慧园区', map: true } },
+    { path: '/campus', name: 'campus', component: () => import('./views/campus/campus-entry.vue'), meta: { title: '3D 智慧园区', map: true } },
     { path: '/guide', name: 'guide', component: () => import('./views/campus/guide.vue'), meta: { title: '手绘导览', map: true } },
     { path: '/overview', name: 'overview', component: () => import('./views/overview.vue'), meta: { title: '学生概况', eyebrow: 'STUDENT OVERVIEW' } },
     { path: '/academic', name: 'academic', component: () => import('./views/academic.vue'), meta: { title: '学业分析', eyebrow: 'ACADEMIC PERFORMANCE' } },

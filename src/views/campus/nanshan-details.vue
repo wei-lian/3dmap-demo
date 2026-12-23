@@ -1,5 +1,5 @@
 <script setup>
-import { groundMatrix, project } from './paths.js'
+import { groundMatrix } from './paths.js'
 import PaperTerrain from './nanshan/paper-terrain.vue'
 import { inkBuilding } from './nanshan/paper-architecture.js'
 import { point, unit } from './nanshan/buildings.js'
@@ -16,14 +16,6 @@ const groups=campus.wings.map(v=>{
 }).sort((a,b)=>a.depth-b.depth)
 const [x,z]=point(0,0)
 const local='translate('+x+' '+z+') scale('+unit+')'
-const streetNames=[
-  [-205,0,'寅 初 路',11.54], [0,233,'元 培 南 路',-67],
-  [116,69,'景 岳 路',-67], [140,-133,'城 南 大 道',54.66],
-  [267,519,'坡 塘 路',-42]
-].map(([a,b,title,angle])=>{
-  const p=project(...point(a,b))
-  return {title,transform:'translate('+p.x+' '+p.z+') rotate('+angle+')'}
-})
 let over=''
 function hit(e){
   const id=e.target.closest('[data-site]')?.dataset.site
@@ -51,8 +43,7 @@ function preview(e){
         <path v-for="(part,k) in b.paths" :key="k" v-bind="part"/>
       </g>
     </g>
-    <g v-once pointer-events="none" class="ns-typography">
-      <text v-for="s in streetNames" :key="s.title" :transform="s.transform">{{s.title}}</text>
+    <g v-once pointer-events="none">
       <g :transform="groundMatrix" fill="#fff5d4">
         <g :transform="local">
           <path d="M-446 242l-5-6-3 6-3-3-3 3M-450 244l-3-4-3 4" stroke="#436e60" stroke-width=".97"/>
@@ -65,7 +56,6 @@ function preview(e){
 </template>
 <style lang="scss">
 .ns-sketch {
-  .ns-typography {text-anchor:middle;font-size:6.7px;fill:#776b52;stroke:#fff7d8;stroke-width:1.69px;font-weight:700;paint-order:stroke}
   .ns-structures [data-site] {transition:filter .18s}
 }
 </style>

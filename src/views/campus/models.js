@@ -218,7 +218,8 @@ export function landscape(scene,campus,kit){
     build.box(x,7,z+d/2+3,16,1,7,'#e9dfbf')
   }
   const paving=streetscape(campus)
-  plantCampus(scene,campus,randomSeed(14719),grass,kit,paving?.props)
+  const trees=[]
+  const groundY=plantCampus(scene,campus,randomSeed(14719),grass,kit,paving.props,trees)
   if(kit){
     kit.place(roads,paving.props)
   }
@@ -270,7 +271,7 @@ export function landscape(scene,campus,kit){
     for (const court of campus.pitches) ground.box(court.x,1.7,court.z,court.w,.4,court.d,'#629682')
   } else legacyField(ground,build,campus)
   ground.finish();street.finish();pipe.finish();build.finish()
-  return {roads,pipes,context,lamps:paving.lamps,walkways:paving.walkways}
+  return {roads,pipes,context,lamps:paving.lamps,walkways:paving.walkways,groundY,trees,paving}
 }
 
 function legacyField(ground,build,campus){

@@ -15,17 +15,25 @@ import { useGuideSelection } from './use-guide-selection.js'
 import { useCampusClock } from './spatial.js'
 import { callouts, roofNumbers, siteAnchor, scaleBar } from './nanshan/paper-labels.js'
 import { searchNanshan } from './nanshan/directory.js'
+import CompassRose from './navigation/compass-rose.vue'
+import RoadBrowser from './navigation/road-browser.vue'
+import StreetLabels from './navigation/street-labels.vue'
+import { streetIndex, matchStreets, roadTypes } from './navigation/streets.js'
+import { paperStreets } from './navigation/labels.js'
+import { useStreetRoute } from './navigation/use-street-route.js'
 
 const grounds = getCampus(useRoute().query.campus)
 const nanshan=!!grounds.wings
 const campus = guideDistrict(grounds)
+const roads=streetIndex(grounds),roadNames=ref(true),street=ref('')
+const initStreet=useStreetRoute(roads,street,locateStreet)
 const tours = campus.tours ?? itineraries
 const {sites, places, buildings} = campus
 const host = ref(), shell = ref(), input = ref(''), walkerPanel = ref(false)
 const season = ref('spring'), night = ref(false), avatar = ref(0), tour = ref('visit')
 const playing = ref(false), locked = ref(false), speed = ref(1)
 const tick = useCampusClock()
-const {explorer, object, parent, select, close, back} = useGuideSelection(campus, focusObject, restoreMap)
+const {explorer, object, parent, select, selectStreet, close, back} = useGuideSelection(campus, focusObject, restoreMap)
 const showDetail = computed(() => !!object.value)
 const home=width=>width<=760 ? {x:588,z:430,zoom:1.23} : {x:620,z:430,zoom:1.16}
 const map = usePaperMap(shell, host, showDetail, nanshan ? home : undefined)
@@ -62,7 +70,11 @@ const searchable=[...sites,...explorer.facilities]
 const results = computed(() => {
   const query=input.value.trim()
   if (!query)return []
-  return nanshan ? searchNanshan(searchable,query) : searchable.filter(p=>p.name.includes(query))
+  if(!nanshan)return searchable.filter(p=>p.name.includes(query))
+  const hits=matchStreets(roads,query).map(road=>({
+    road,id:'street-'+road.name,name:road.title+' · '+roadTypes[road.type]
+  }))
+  return [...searchNanshan(searchable,query),...hits]
 })
 const label = computed(() => playing.value ? '暂停行走' : done.value ? '重新行走' : distance.value ? '继续行走' : '开始行走')
 const routeProgress = computed(() => Math.floor(distance.value / line.value.distance * 100))
@@ -97,6 +109,34 @@ const pins = computed(() => {
   return {spots:labels,services:markers,roofs:[]}
 })
 const ruler=computed(()=>scaleBar(map.view.value.scale))
+const roadFrame=computed(()=>{
+  if(!nanshan||!roadNames.value||showDetail.value)return null
+  const view=map.view.value
+  const areas=pins.value.areas?.slice()||[]
+  if(map.distant.value)areas.push({x:view.x+565*view.scale,z:view.y+185*view.scale,rx:65,rz:20})
+  return paperStreets(roads,view,areas,street.value,!map.distant.value)
+})
+// 搜索街道只高亮道路，保留正在规划的起点、终点与途经点。
+function locateStreet(road){
+  if(!road){street.value='';return}
+  pause()
+  dismiss()
+  locked.value=false
+  street.value=road.name
+  roadNames.value=true
+  if(innerWidth<=760)shell.value.folded=true
+  const p=project(...road.at)
+  map.fly(p.x,p.z,innerWidth<=760?3.2:2)
+}
+function toggleNames(enabled){
+  roadNames.value=enabled
+  if(!enabled)street.value=''
+}
+function openResult(item){
+  if(!item.road)return select(item.id)
+  if(object.value)return selectStreet(item.road.name)
+  locateStreet(item.road)
+}
 const pinScale = computed(() => Math.min(4, .85 / map.view.value.scale))
 function labelTransform(p) {
   const size = p.scale ?? (p.outside ? pinScale.value : Math.min(1.28, Math.max(.78, pinScale.value)))
@@ -114,6 +154,7 @@ function toggleDistrict() {
 
 let savedView, frame, last
 function focusObject(target) {
+  street.value=''
   if (!savedView) savedView = {...map.snapshot(),folded:shell.value.folded}
   pause()
   locked.value = false
@@ -142,6 +183,7 @@ function openRoute() {
   shell.value.folded = false
 }
 function overview() {
+  street.value=''
   restoreMap()
   dismiss()
   locked.value = false
@@ -200,6 +242,7 @@ function recommended(key,id) {
 function key(e) {
   if (e.key!=='Escape' || document.querySelector('dialog[open]')) return
   if (input.value) input.value = ''
+  else if (street.value) street.value=''
   else if (object.value) back()
   else if (walkerPanel.value) walkerPanel.value = false
   else pause()
@@ -207,7 +250,10 @@ function key(e) {
 watch(()=>shell.value?.folded,folded=>{
   if (!folded && innerWidth < 1300 && savedView && object.value) openRoute()
 })
-onMounted(()=>window.addEventListener('keydown',key))
+onMounted(()=>{
+  initStreet()
+  window.addEventListener('keydown',key)
+})
 onBeforeUnmount(()=>{ pause();window.removeEventListener('keydown',key) })
 </script>
 <template>
@@ -235,6 +281,7 @@ onBeforeUnmount(()=>{ pause();window.removeEventListener('keydown',key) })
           </svg>
         </Illustration>
       </div>
+      <StreetLabels :frame="roadFrame"/>
       <svg class="paper-overlay">
         <g :transform="map.view.value.overlay">
           <g v-if="map.distant.value" class="spot campus-label" role="button" tabindex="0"
@@ -276,15 +323,10 @@ onBeforeUnmount(()=>{ pause();window.removeEventListener('keydown',key) })
           <Walker :scale="nanshan ? .63 : 1" :position="position" :character="characters[avatar]" :moving="playing" :stride="playing?Math.sin(distance/4):0" @click="showWalker"/>
         </g>
       </svg>
-      <div v-if="nanshan&&!map.distant.value&&!showDetail&&!walkerPanel" class="ns-key" aria-label="指北针和示意比例尺">
-        <svg viewBox="-15 -24 30 43" aria-hidden="true">
-          <text y="-14" x="5" text-anchor="middle">北</text>
-          <g transform="rotate(23)">
-            <path d="M0-12L8 13L0 8L-8 13Z" fill="#fffcec" stroke="#236455" stroke-width="1.5"/>
-            <path d="M0-12L0 8L-8 13Z" fill="#236455"/>
-          </g>
-        </svg>
-        <span>约 {{ruler.metres}} 米<svg :width="ruler.width" height="7" aria-hidden="true">
+      <div v-if="!showDetail&&!walkerPanel" class="ns-key" aria-label="指北针和示意比例尺" @pointerdown.stop @wheel.stop>
+        <CompassRose paper/>
+        <RoadBrowser v-if="nanshan" :roads="roads" :active="street" :enabled="roadNames" @locate="locateStreet" @toggle="toggleNames"/>
+        <span v-if="nanshan&&!map.distant.value&&!street">约 {{ruler.metres}} 米<svg :width="ruler.width" height="7" aria-hidden="true">
           <path :d="'M1 0V6H'+(ruler.width-1)+'V0'" stroke="currentColor" fill="none" stroke-width="2"/>
         </svg></span>
       </div>
@@ -300,11 +342,11 @@ onBeforeUnmount(()=>{ pause();window.removeEventListener('keydown',key) })
     <template #panel>
       <div class="row"><h2>{{campus.name}}漫游</h2><small>{{sites.length}} 个地点 · {{markers.length}} 处服务</small></div>
 
-      <form class="search-place" @submit.prevent="results.length&&select(results[0].id)">
-        <Search :size="17"/><input v-model="input" placeholder="搜索建筑、景点或服务" aria-label="搜索地点"/>
+      <form class="search-place" @submit.prevent="results.length&&openResult(results[0])">
+        <Search :size="17"/><input v-model="input" :placeholder="nanshan?'搜索建筑、道路、景点或服务':'搜索建筑、景点或服务'" aria-label="搜索地点"/>
         <button v-if="input" type="button" title="清空搜索" @click="input=''"><X/></button>
         <ul v-if="input.trim()"><li v-if="!results.length">未找到地点，试试其他名称</li>
-          <li v-for="p in results" :key="p.id"><button type="button" @click="select(p.id)"><MapPin/>{{p.name}}</button></li>
+          <li v-for="p in results" :key="p.id"><button type="button" @click="openResult(p)"><Route v-if="p.road"/><MapPin v-else/>{{p.name}}</button></li>
         </ul>
       </form>
 
@@ -381,20 +423,28 @@ onBeforeUnmount(()=>{ pause();window.removeEventListener('keydown',key) })
   .paper-base {position:absolute;inset:0;pointer-events:none;background:#dcebc2}
   @media(min-width:761px) {
     &.folded .nanshan-map .ns-key {right:auto;left:22px;bottom:46px}
+    @media(max-height:540px){
+      &:not(.folded) .ns-key{right:85px;bottom:27px}
+    }
   }
+  .ns-key {
+    position:absolute;right:23px;bottom:34px;display:flex;align-items:center;gap:7px;pointer-events:none;
+    color:#184f42;font-size:12px;cursor:default;
+    >span {display:grid;text-align:center;gap:3px;padding:3px 4px;background:#fffbeddf;border-radius:5px;font-weight:bold}
+    @media(max-width:760px){
+      top:69px;bottom:auto;right:auto;left:10px;align-items:center;gap:2px;
+      >span{display:none}
+      .road-browser button.road-toggle{font-size:12px;padding:5px 7px}
+      @media(max-width:405px){
+        .road-browser:has(.road-clear){position:absolute;left:0;top:68px}
+      }
+    }
+  }
+  &.folded .ns-key{align-items:center}
   .nanshan-map {
     .paper-base {background:radial-gradient(ellipse at 58% 45%,#edf0d4,#f4ebd4 80%)}
     .paper-district,.district-sprites {opacity:.47}
     &.district-view :is(.paper-district,.district-sprites) {opacity:.8}
-    .ns-key {
-      position:absolute;right:23px;bottom:20px;display:flex;align-items:end;gap:7px;pointer-events:none;
-      color:#184f42;font-weight:bold;font-size:12px;text-shadow:0 0 3px #fffcde,1px 1px white;
-      &>svg {width:32px;fill:currentColor}
-      span {display:grid;text-align:center;gap:3px;padding:3px 4px;background:#fffbedc9;border-radius:5px}
-      @media(max-width:760px){top:75px;bottom:auto;right:auto;left:14px;align-items:center;gap:2px}
-      @media(max-width:360px){span{display:none}}
-    }
-    &.night .ns-key {background:#fffbedcb;border-radius:5px}
     .roof-pin {
       pointer-events:visiblePainted;cursor:pointer;font-size:11px;font-weight:700;
       rect {stroke:#f8f9e8;stroke-width:1.2;fill:#204d59}

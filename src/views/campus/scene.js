@@ -8,6 +8,15 @@ import { point as surveyed, unit } from './nanshan/buildings.js'
 import { sitePicker, buildingLabel, roofLabels } from './nanshan/picking.js'
 import { district } from './district.js'
 import { roadSurface, sidewalkWalkways } from './site-plan.js'
+import { postcards } from './postcards.js'
+import { createWayfinding } from './navigation/scene-wayfinding.js'
+import { createGround } from './roam/ground.js'
+import { createRoamer } from './roam/controller.js'
+import { studentsOnCampus } from './roam/classmates.js'
+import { walkingVisibility } from './roam/visibility.js'
+import { createWalkMaterials } from './roam/materials.js'
+import { detailedPlants } from './roam/planting.js'
+import { signPlan, wayfindingSigns } from './roam/signs.js'
 
 const sidewalkTurnRadius=.8
 
@@ -126,7 +135,26 @@ function atmosphere(scene,real) {
   const shower=new T.LineSegments(geometry,new T.LineBasicMaterial({color:0xaeceff,transparent:true,opacity:.48}))
   scene.add(shower)
   scene.fog=new T.FogExp2(0x091733,.00029)
-  return (day,weather,dt)=>{
+  const direction=sun.position.clone().sub(sun.target.position)
+  const fullShadow={left:sun.shadow.camera.left,right:sun.shadow.camera.right,top:sun.shadow.camera.top,bottom:sun.shadow.camera.bottom}
+  let previous=null
+  // 近地时把同一张阴影贴图集中在脚下街区，离开该街区才重算，回到鸟瞰立即恢复全校取景。
+  function settle(camera){
+    if(!real)return false
+    const x=camera?Math.round(camera.position.x/52)*52:570
+    const z=camera?Math.round(camera.position.z/52)*52:430
+    const key=camera?x+','+z:null
+    if(previous===key)return false
+    previous=key
+    sun.target.position.set(x,0,z)
+    sun.position.copy(sun.target.position).add(direction)
+    Object.assign(sun.shadow.camera,camera?{left:-78,right:78,top:78,bottom:-78}:fullShadow)
+    sun.shadow.normalBias=camera?.037:.19
+    sun.shadow.bias=camera?-.000026:-.00028
+    sun.shadow.camera.updateProjectionMatrix()
+    return true
+  }
+  function weatherLight(day,weather,dt){
     shower.visible=weather==='雨天'
     sky.intensity=day?1.9:1.22; sun.intensity=day?2.1:.76
     if(real && day){
@@ -146,6 +174,9 @@ function atmosphere(scene,real) {
       attr.needsUpdate=true
     }
   }
+  weatherLight.settle=settle
+  weatherLight.sunDirection=direction
+  return weatherLight
 }
 
 // 轮廓、定位环和道路高亮独立于业务模型，无需进入射线拾取列表。
@@ -264,7 +295,7 @@ function streetLights(parent,lamps,scale=1){
   }
 }
 
-export function createScene(host,state,select,cancelFlight,campus,inspect,selectFloor,{selectRoad,selectSite,hover,kit}={}) {
+export function createScene(host,state,select,cancelFlight,campus,inspect,selectFloor,{selectRoad,selectSite,hover,kit,streetsIndex=[],publishView}={}) {
   const renderer=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance'})
   // 日景只在地物图层变化时更新一次阴影。行人使用自己的动态接触阴影。
   renderer.shadowMap.enabled=true
@@ -286,7 +317,8 @@ export function createScene(host,state,select,cancelFlight,campus,inspect,select
   }
   const terrain=new T.Group()
   scene.add(terrain)
-  const {roads,pipes,context,lamps,walkways}=landscape(terrain,campus,kit),updateWeather=atmosphere(scene,real)
+  const site=landscape(terrain,campus,kit)
+  const {roads,pipes,context,lamps,walkways}=site,updateWeather=atmosphere(scene,real)
   const illumination=streetLights(roads,lamps,real ? .29 : 1)
   terrain.traverse(obj=>{
     if(!obj.isMesh || !obj.material.isMeshLambertMaterial)return
@@ -307,6 +339,10 @@ export function createScene(host,state,select,cancelFlight,campus,inspect,select
   const center=real?new T.Vector3(619,10,374):new T.Vector3(570,24,455)
   const walkers=roads.children.filter(o=>o.name==='校园行人')
   const walker=walkers.at(-1)
+  const classmates=studentsOnCampus(campus,roads,kit,walkers,walkways,walkOnSidewalk)
+  let roaming,savedView,walkingSurface,visibility,materials,plants,signs
+  const signLocations=signPlan(campus)
+  const orient=publishView&&createWayfinding(streetsIndex,publishView)
   const walkTarget=new T.Vector3(),walkOffset=new T.Vector3()
   let flight,frame,last=0,time=0,down,width,height,compact,hovered
   let panelWidth, sheetWidth, reframe
@@ -342,13 +378,86 @@ export function createScene(host,state,select,cancelFlight,campus,inspect,select
     sheetWidth=parseFloat(styles.scrollPaddingRight)||340
     // 竖屏按可见横向宽度调整视角，给校园全景与周边鸟瞰保留不同的取景距离。
     const available=compact?width:width-panelWidth-20
-    camera.fov=T.MathUtils.clamp(T.MathUtils.radToDeg(2*Math.atan(.41*height/Math.max(1,available))),39,82)
+    camera.fov=roaming?(compact?71:62):T.MathUtils.clamp(T.MathUtils.radToDeg(2*Math.atan(.41*height/Math.max(1,available))),39,82)
+    camera.aspect=width/height
     camera.updateProjectionMatrix()
     renderer.setPixelRatio(Math.min(devicePixelRatio,1.6))
     renderer.setSize(width,height)
+    if(roaming)return
     shift()
     // 旋转屏幕时用新视口重新构图，手动平移和旋转过的视角不重置。
     if(real&&changed&&state.camera!=='orbit')reframe?.()
+  }
+  // 保留鸟瞰镜头。行走期间完全关闭轨道控制与拾取，退出后还原原有焦点和图层。
+  function startWalk(look,publish,mode){
+    if(roaming)return roaming
+    walkingSurface??=createGround(campus,{...site,furniture:!!kit,signs:signLocations})
+    visibility??=walkingVisibility(terrain)
+    if(real){
+      materials??=createWalkMaterials(scene,terrain,site)
+      if(kit)plants??=detailedPlants(scene,terrain,site.trees)
+    }
+    const next=createRoamer({campus,roads:streetsIndex,ground:walkingSurface,camera,canvas,scene,renderer,sun:updateWeather.sunDirection,look,publish,mode,street:state.street})
+    savedView={eye:camera.position.clone(),target:controls.target.clone(),near:camera.near,far:camera.far,reframe}
+    flight=reframe=down=pointer=null
+    highlight()
+    if(signLocations.length){
+      signs??=wayfindingSigns(scene,walkingSurface,signLocations)
+      signs.visible=true
+    }
+    roaming=next
+    controls.autoRotate=false
+    controls.enabled=false
+    camera.clearViewOffset()
+    camera.near=walkingSurface.scale*.082
+    camera.far=real?585:1940
+    resize()
+    fx.clear()
+    fx.stage.visible=false
+    for(const model of blocks){
+      model.root.visible=true
+      model.shell.visible=true
+      model.interior.visible=false
+    }
+    return roaming
+  }
+  function endWalk(){
+    if(!roaming)return
+    roaming.dispose()
+    roaming=null
+    controls.enabled=true
+    camera.position.copy(savedView.eye)
+    controls.target.copy(savedView.target)
+    camera.near=savedView.near
+    camera.far=savedView.far
+    visibility.restore()
+    materials?.restore()
+    plants?.hide()
+    if(signs)signs.visible=false
+    if(updateWeather.settle(null))shadowLayers=undefined
+    reframe=savedView.reframe
+    savedView=null
+    resize()
+    controls.update()
+  }
+  function renderWalk(dt){
+    roaming.update(dt,state.motion,state.day,state.weather)
+    terrain.visible=context.visible=roads.visible=city.root.visible=true
+    pipes.visible=false
+    city.daylight(state.day)
+    kit?.daylight(state.day)
+    illumination?.(state.day,8)
+    renderer.shadowMap.needsUpdate=updateWeather.settle(camera)||shadowLayers!==3
+    if(renderer.shadowMap.needsUpdate)visibility.restore()
+    else visibility.update(camera)
+    kit?.update(camera,height,renderer.shadowMap.needsUpdate)
+    shadowLayers=3
+    updateWeather(state.day,state.weather,state.motion?dt:0)
+    scene.fog.density=(state.weather==='雾天'?.0095:state.weather==='雨天'?.005:state.day?.0036:.0043)*(real?1:.31)
+    materials?.update(camera,state.day,state.weather)
+    plants?.update(camera)
+    classmates.update(camera,time,state.motion?dt:0,true,state.player,state.day)
+    renderer.render(scene,camera)
   }
   function fly(target,eye,instant=false){
     reframe=null
@@ -416,6 +525,14 @@ export function createScene(host,state,select,cancelFlight,campus,inspect,select
   }
   // 预设视角不改变当前选择，建筑剖面使用近距离视角。
   function viewpoint(name){
+    if(name==='postcard'){
+      const [at,eye,span]=postcards[campus.key]
+      const target=new T.Vector3(...at),direction=new T.Vector3(...eye).sub(target)
+      const {left,right}=padding()
+      const focal=height/Math.tan(T.MathUtils.degToRad(camera.fov/2))/2
+      const length=span*focal/Math.min(height*1.7,Math.max(150,width-left-right))
+      return fly(target,target.clone().add(direction.setLength(length)))
+    }
     if(real && viewpoints[name])return siteView(viewpoints[name])
     if(real && name==='top' && !state.detail)return frameSite(false,true)
     if(name==='district')return frameObject(center,[.21,1.13,1],[1700,145,1450])
@@ -443,6 +560,18 @@ export function createScene(host,state,select,cancelFlight,campus,inspect,select
     const target=controls.target.clone()
     const eye={top:[0,1,.16],east:[1,.71,.08],south:[0,.48,1],west:[-1,.68,.22]}[name]
     if(eye)fly(target,target.clone().add(new T.Vector3(...eye).setLength(controls.getDistance())))
+  }
+  // 保留当前焦点、仰角和缩放，只把镜头旋回朝北。
+  function north(){
+    const target=controls.target.clone()
+    const eye=camera.position.clone().sub(target)
+    eye.set(0,eye.y,Math.hypot(eye.x,eye.z))
+    fly(target,eye.add(target))
+  }
+  function street(road){
+    const [x,z]=road.at
+    const target=new T.Vector3(x,roadSurface,z)
+    fly(target,target.clone().add(new T.Vector3(0,1,.53).setLength(compact?254:330)))
   }
   function pan(enabled){
     controls.mouseButtons.LEFT=enabled?T.MOUSE.PAN:T.MOUSE.ROTATE
@@ -547,11 +676,11 @@ export function createScene(host,state,select,cancelFlight,campus,inspect,select
     if(current!==prev)hover?.(current||'')
   }
   let pointer
-  canvas.addEventListener('pointermove',e=>{if(!e.buttons&&e.pointerType!=='touch')pointer=e})
+  canvas.addEventListener('pointermove',e=>{if(!roaming&&!e.buttons&&e.pointerType!=='touch')pointer=e})
   canvas.addEventListener('pointerleave',()=>{pointer=null;highlight()})
-  canvas.addEventListener('pointerdown',e=>{pointer=null;down=[e.clientX,e.clientY]})
+  canvas.addEventListener('pointerdown',e=>{if(!roaming){pointer=null;down=[e.clientX,e.clientY]}})
   canvas.addEventListener('click',e=>{
-    if(!down||Math.hypot(e.clientX-down[0],e.clientY-down[1])>5)return
+    if(roaming||!down||Math.hypot(e.clientX-down[0],e.clientY-down[1])>5)return
     down=null
     const hit=pick(e)
     highlight()
@@ -659,10 +788,11 @@ export function createScene(host,state,select,cancelFlight,campus,inspect,select
   function render(now){
     frame=requestAnimationFrame(render)
     const dt=Math.max(0,Math.min(.16,(now-last)/1000));last=now
-    if(document.hidden)return
+    if(document.hidden||state.choosing||roaming?.paused)return
     if(state.motion)time+=dt
     const inside=!!state.selected
     if(!inside)move(time)
+    if(roaming)return renderWalk(dt)
     if(state.camera==='walker'&&walker){
       walkTarget.copy(walker.position)
       walkTarget.y+=4*personSize
@@ -808,11 +938,18 @@ export function createScene(host,state,select,cancelFlight,campus,inspect,select
         label.style.visibility='visible'
       }
     }
+    classmates.update(camera,time,state.motion?dt:0,!inside&&roads.visible,undefined,state.day)
+    orient?.(camera,state,{...padding(),width,height,compact},occupied,controls.getDistance())
     renderer.render(scene,camera)
   }
   render(performance.now())
   function destroy(){
-    cancelAnimationFrame(frame);observer.disconnect();controls.dispose()
+    cancelAnimationFrame(frame);observer.disconnect()
+    roaming?.dispose()
+    classmates.dispose()
+    materials?.dispose()
+    plants?.dispose()
+    controls.dispose()
     terrain.remove(city.root)
     city.dispose()
     const textures=new Set()
@@ -829,5 +966,5 @@ export function createScene(host,state,select,cancelFlight,campus,inspect,select
     kit?.dispose()
     renderer.dispose();canvas.remove()
   }
-  return {home,focus,exterior,zoom,resize,destroy,viewpoint,pan,floor,device,road,hotspot,focusPoint}
+  return {home,focus,exterior,zoom,resize,destroy,viewpoint,pan,floor,device,road,hotspot,focusPoint,north,street,startWalk,endWalk}
 }

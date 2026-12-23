@@ -1,0 +1,161 @@
+{
+  "commit": "a8bc2d54ff0ac92e78ff71431b1023eda42bf482",
+  "sources": {
+    "asian-female-young.target": [
+      "makehuman/data/targets/macrodetails/asian-female-young.target",
+      "095fe79694fa19e1fe98d93009ec116199bd524e081c640351a10eccf2cca1eb"
+    ],
+    "asian-male-young.target": [
+      "makehuman/data/targets/macrodetails/asian-male-young.target",
+      "ed2e8c191cb6b87b4a2d97c80486acb2604fa549316c7aa2a738a5d5a14334dc"
+    ],
+    "chin-height-decr.target": [
+      "makehuman/data/targets/chin/chin-height-decr.target",
+      "acf83b5b7f2d6665f19d0d91205472878c23ab78b3f43d48420f75afe8e82818"
+    ],
+    "chin-prominent-incr.target": [
+      "makehuman/data/targets/chin/chin-prominent-incr.target",
+      "d2493ca5f69aabeb8557d77a56c49cfcf2062ff90c0cad03073d87990d11448b"
+    ],
+    "chin-width-decr.target": [
+      "makehuman/data/targets/chin/chin-width-decr.target",
+      "ac081bd1652c203fc8973f20988a868a423a49f1fe6449cb974727fd46c26af1"
+    ],
+    "chin-width-incr.target": [
+      "makehuman/data/targets/chin/chin-width-incr.target",
+      "deef506bfe1883d9d4c38667332c9970785226566efbae4724fd3d60c02efcf4"
+    ],
+    "default.mhskel": [
+      "makehuman/data/rigs/default.mhskel",
+      "99f179bce0aa850b45d4191a1d0d234c5851f881c057439470ded3bddf729a24"
+    ],
+    "default_weights.mhw": [
+      "makehuman/data/rigs/default_weights.mhw",
+      "0f3641d651ae3d00ad6b4ccee43142edb109d3bd909d27d9e4139ef1beed8625"
+    ],
+    "eyebrows-angle-up.target": [
+      "makehuman/data/targets/eyebrows/eyebrows-angle-up.target",
+      "a4b1ff8c5cd7df8d08bba55ccc5de773c120719c7f6c4791e78ade3651f1c2aa"
+    ],
+    "eyebrows-trans-up.target": [
+      "makehuman/data/targets/eyebrows/eyebrows-trans-up.target",
+      "b685788eecc7629bda0b68a414b2277afbd8636fd7605b3acbd0dabc5d46abda"
+    ],
+    "female-young-averagemuscle-averageweight-idealproportions.target": [
+      "makehuman/data/targets/macrodetails/proportions/female-young-averagemuscle-averageweight-idealproportions.target",
+      "0a3bd099b7a88150d56d68b69c07d3d3538cb57279e0e775d13f19d3dc3e339d"
+    ],
+    "head-age-incr.target": [
+      "makehuman/data/targets/head/head-age-incr.target",
+      "ff677345bd81e3f439bdf75496bbee620ca3c3f029955a546837afd283abf73a"
+    ],
+    "head-diamond.target": [
+      "makehuman/data/targets/head/head-diamond.target",
+      "7072c718c8476ca38d6758fb7531fd945612d51acdca6555da8a8f770284c41d"
+    ],
+    "head-fat-decr.target": [
+      "makehuman/data/targets/head/head-fat-decr.target",
+      "00473b6069f9cf6c05a2f1fd0c0bae20bb4ec45e9552bb5695f1d1533f3cc119"
+    ],
+    "head-invertedtriangular.target": [
+      "makehuman/data/targets/head/head-invertedtriangular.target",
+      "d236302afe23f2f2d6d753e4b73f91c1220d17dca24417931fe477a232f18116"
+    ],
+    "head-oval.target": [
+      "makehuman/data/targets/head/head-oval.target",
+      "a17cd3a600588a344babe520fbd4d4edcb096db3328051fe692dfb997a1a678d"
+    ],
+    "head-round.target": [
+      "makehuman/data/targets/head/head-round.target",
+      "bd96b745b19432ac838f15438aa87e9002f597e59353861721e12e6da0f2c625"
+    ],
+    "head-scale-horiz-decr.target": [
+      "makehuman/data/targets/head/head-scale-horiz-decr.target",
+      "cadb55b340cb94e96131860beb68b2e46204fccc7ee8f963f66cc9d22b03af0c"
+    ],
+    "head-square.target": [
+      "makehuman/data/targets/head/head-square.target",
+      "001d0d135d964daf4ad99ba46a0f77c5bc2378f04e53c2b5a20242ab19cbf265"
+    ],
+    "base.obj": [
+      "makehuman/data/3dobjs/base.obj",
+      "8e761e6624b8f54536409135d1636da63b32486a90d4897f84e121d144f6fb4c"
+    ],
+    "l-cheek-bones-incr.target": [
+      "makehuman/data/targets/cheek/l-cheek-bones-incr.target",
+      "244ffa39d2d2db94ff15130719346b4cae2236bf2a309c5682eac352da06be50"
+    ],
+    "l-eye-corner2-up.target": [
+      "makehuman/data/targets/eyes/l-eye-corner2-up.target",
+      "e31bbedfb1d451459a6ebf510a055e4af94eb8f146079fe9a5e7722b0e4aa661"
+    ],
+    "l-eye-height2-incr.target": [
+      "makehuman/data/targets/eyes/l-eye-height2-incr.target",
+      "8521b63c1bf07af06194e96e14eb522dce43615ef1139b8117f104f5132fbc69"
+    ],
+    "l-eye-scale-incr.target": [
+      "makehuman/data/targets/eyes/l-eye-scale-incr.target",
+      "f35550dc3170ca1c0aacae0b598ca139e4f1f913f2ccea146ec6ea5b4e050dbb"
+    ],
+    "makehuman_system_assets.zip": [
+      "https://files.makehumancommunity.org/asset_packs/makehuman_system_assets/makehuman_system_assets_cc0.zip",
+      "b542127a8e25547c7c29c19f2d1d2adb9a664c80396ecd694095dbc8028a0107"
+    ],
+    "male-young-averagemuscle-averageweight-idealproportions.target": [
+      "makehuman/data/targets/macrodetails/proportions/male-young-averagemuscle-averageweight-idealproportions.target",
+      "7bbd790604c908417ff8ca11e566e3577508d92a4f397a2ace0f89f4cc3aa373"
+    ],
+    "mouth-angles-up.target": [
+      "makehuman/data/targets/mouth/mouth-angles-up.target",
+      "8ddc2f53f4264742f4e10ddafd128e059e09c6a4268a2722e9495bad0f274898"
+    ],
+    "mouth-lowerlip-volume-incr.target": [
+      "makehuman/data/targets/mouth/mouth-lowerlip-volume-incr.target",
+      "dbdaf045b00c67bf8672d53bc8cf94eb3e3dea316de6fe18a278f7080564c65d"
+    ],
+    "mouth-scale-horiz-decr.target": [
+      "makehuman/data/targets/mouth/mouth-scale-horiz-decr.target",
+      "07a9ef160755467a470bd0a1df035143d83ebddbc12e4612e69e93a64644405c"
+    ],
+    "mouth-scale-horiz-incr.target": [
+      "makehuman/data/targets/mouth/mouth-scale-horiz-incr.target",
+      "ccfc39cca249883ebc46af6f2c96c4130df13a67ebce30a2550af17a48637770"
+    ],
+    "mouth-upperlip-volume-incr.target": [
+      "makehuman/data/targets/mouth/mouth-upperlip-volume-incr.target",
+      "b124cbd9b9be318264f61a143da603b42e0357ed92b4b6afd1b31a83daaf8568"
+    ],
+    "nose-nostrils-width-decr.target": [
+      "makehuman/data/targets/nose/nose-nostrils-width-decr.target",
+      "381335aed6091e8b394092dabea983b89bc2e35f548ced6b5ab2eca6dabc8bd2"
+    ],
+    "nose-point-up.target": [
+      "makehuman/data/targets/nose/nose-point-up.target",
+      "c8d556af4cc6fe5fbf340b1950156fffad3835524a191b47074466f244a92047"
+    ],
+    "nose-scale-depth-incr.target": [
+      "makehuman/data/targets/nose/nose-scale-depth-incr.target",
+      "6bb03c3065e048d6e9abbcfa58961bfbe1753a307be0d3de477cac6aeaf5f750"
+    ],
+    "nose-scale-horiz-decr.target": [
+      "makehuman/data/targets/nose/nose-scale-horiz-decr.target",
+      "1227e6f513d202585e40045fe4234778597bb591ac492e7f9313347cd9a9f2ec"
+    ],
+    "r-cheek-bones-incr.target": [
+      "makehuman/data/targets/cheek/r-cheek-bones-incr.target",
+      "a393f67acce21568ab832091daadab267685d464492647cb0c4e8cb5af58c4c9"
+    ],
+    "r-eye-corner2-up.target": [
+      "makehuman/data/targets/eyes/r-eye-corner2-up.target",
+      "121342afb92d0916ca1fba59df1c45a61dcf08713fd81f6ff67871cfc6a4f14c"
+    ],
+    "r-eye-height2-incr.target": [
+      "makehuman/data/targets/eyes/r-eye-height2-incr.target",
+      "35e1f070ab8a77dc103aab81c478f04136f6afec378a7003d8834e49ff02d916"
+    ],
+    "r-eye-scale-incr.target": [
+      "makehuman/data/targets/eyes/r-eye-scale-incr.target",
+      "e1f4cb48575b60a46589635b99a8b87587ba82d7524a8ac1445ace0ba002e918"
+    ]
+  }
+}

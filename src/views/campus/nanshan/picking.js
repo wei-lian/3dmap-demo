@@ -70,14 +70,19 @@ export function roofLabels(campus) {
   const point=new Vector3(),projected=new Vector3(),hit=new Vector3()
   const ray=new Ray(),local=new Ray()
   const previousView=new Matrix4()
-  let previousBounds='',previousOccupied='',previous
+  let previousBounds='',previousOccupied='',previous,roofAreas=[]
   // 用相机焦距估算楼体的屏幕尺寸。近地视角、校园全景和工具栏下均保留干净画面。
   return function positions(camera,bounds,occupied) {
     const {width,height,compact}=bounds
     const view=new Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)
     const limits=[width,height,compact,bounds.left,bounds.right].join(',')
     const labels=occupied.map(p=>[p.x,p.y,p.half].join(',')).join(';')
-    if(previous&&view.equals(previousView)&&limits===previousBounds&&labels===previousOccupied)return previous
+    if(previous&&view.equals(previousView)&&limits===previousBounds&&labels===previousOccupied){
+      // 每帧业务标签重新入列，缓存命中时也必须给街名留下楼号的占位。
+      occupied.push(...roofAreas)
+      return previous
+    }
+    const firstRoof=occupied.length
     previousView.copy(view)
     previousBounds=limits
     previousOccupied=labels
@@ -103,6 +108,7 @@ export function roofLabels(campus) {
       occupied.push({...spot,half})
       visible.set(id,spot)
     }
+    roofAreas=occupied.slice(firstRoof)
     previous=visible
     return previous
   }

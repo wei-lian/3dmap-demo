@@ -274,9 +274,10 @@ def guarded(args):
     # These fixed generators only make a bounded, low-poly asset kit with small stills.
     # They cannot load arbitrary user scenes or start an animation render.
     campus = args.command in ('campus-sample', 'campus')
+    mascot = campus and args.command == 'campus-sample' and getattr(args,'mascot',False)
     smoke = args.command == 'smoke' or campus
     if campus:
-        args.estimate_ram = max(args.estimate_ram, .48 if args.command == 'campus-sample' else 1.14)
+        args.estimate_ram = max(args.estimate_ram, .78 if mascot else .48 if args.command == 'campus-sample' else 1.14)
         args.timeout = min(args.timeout, cfg['timeout_seconds'])
     run = ROOT / 'reports/runs' / time.strftime('%Y%m%d-%H%M%S')
     run.mkdir(parents=True, exist_ok=False)
@@ -290,13 +291,15 @@ def guarded(args):
         with TaskLock(lock) as task_lock:
             idle = preflight(cfg, smoke, args.estimate_ram, args.estimate_disk)
             summary['idle_gui_pids'] = [item['pid'] for item in idle]
-            if campus:
+            if campus and not mascot:
                 subprocess.run(['node', str(ROOT / 'scripts/campus_plan.mjs'), str(run / 'plan.json'), args.command],
                                check=True, timeout=15)
             command = [cfg['blender'], '--background', '--factory-startup', '--disable-autoexec',
                        '--threads', str(cfg['threads']), '--python-exit-code', '17',
                        '--python', str(ROOT / 'scripts' / ('campus_build.py' if campus else 'blender_task.py')), '--',
                        '--root', str(ROOT), '--run', str(run), '--mode', args.command]
+            if mascot:
+                command += ['--mascot']
             if args.blend:
                 command += ['--blend', str(Path(args.blend).resolve())]
             if args.frames:
@@ -337,7 +340,7 @@ def guarded(args):
                 if process.returncode:
                     raise RuntimeError(f'Blender failed: exit {process.returncode}; see {run / "blender.log"}')
             audit = json.loads((run / 'audit.json').read_text(encoding='utf-8'))
-            identity = 'nanshan' if campus else audit['source']
+            identity = 'campus-whale' if mascot else 'nanshan' if campus else audit['source']
             source_key = hashlib.sha256((identity + args.command).encode()).hexdigest()[:16]
             previous_path = ROOT / 'reports/baselines' / (source_key + '.json')
             previous = json.loads(previous_path.read_text(encoding='utf-8')) if previous_path.exists() else None
@@ -365,11 +368,14 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('command', choices=['detect', 'smoke', 'check', 'preview', 'campus-sample', 'campus'])
     parser.add_argument('--blend')
+    parser.add_argument('--mascot', action='store_true', help='bounded campus guide study only (campus-sample)')
     parser.add_argument('--frames', help='explicit preview frames, e.g. 1,2,3; max 12 per invocation')
     parser.add_argument('--estimate-ram', type=float, default=0.25, help='incremental peak GiB from a measured sample')
     parser.add_argument('--estimate-disk', type=float, default=0.1, help='additional peak output/cache GiB')
     parser.add_argument('--timeout', type=int, default=180, help='bounded preview/check time budget')
     args = parser.parse_args()
+    if args.mascot and (args.command != 'campus-sample' or args.blend or args.frames):
+        parser.error('--mascot accepts only the fixed campus-sample generator, no blend or frame arguments')
     if args.estimate_ram < 0 or args.estimate_disk < 0 or args.timeout < 1:
         parser.error('estimates must be nonnegative and timeout positive')
     if args.command in ('check', 'preview') and not args.blend:

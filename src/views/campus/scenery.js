@@ -109,10 +109,10 @@ function inPolygon(outline, x, z) {
 }
 
 // 树干、阔叶、针叶分别实例化，地表阴影共用一个网格，绘制批次与树木数量无关。
-export function plantCampus(scene, campus, random, grass = null, kit, props = []) {
+export function plantCampus(scene, campus, random, grass = null, kit, props = [], trees = []) {
   const clearance = plantingArea(campus)
   const groundY = terrain(scene, campus, clearance, grass)
-  const trunk = [], foliage = [], needles = [], trees = []
+  const trunk = [], foliage = [], needles = []
   const pose = new T.Object3D(), up = new T.Vector3(0, 1, 0)
   function add(target, point, w, h, d, color, axis) {
     pose.position.copy(point)

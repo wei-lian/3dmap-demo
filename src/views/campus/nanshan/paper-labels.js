@@ -53,14 +53,14 @@ export function callouts(labels,markers,numbers,view,active) {
     add(left+31,40,24,25)
     if (!right) {
       if (!left) {
-        add(106,h-68,92,26) // 指北针
+        add(160,h-78,153,50) // 指北针
         add(w-210,h-69,201,32) // 收起路线面板后的进度条
-      } else add(end-108,h-42,92,24)
+      } else add(end-(h<=472?217:163),h-66,156,48)
     }
   } else {
     add(end-128,34,128,30)
     add(end-85,94,85,25)
-    add(81,95,69,23)
+    add(84,111,78,50)
     if (!active) add(w/2,h-53,w/2,49)
   }
   const gate=labels.find(p=>p.id==='gate')
@@ -104,5 +104,5 @@ export function callouts(labels,markers,numbers,view,active) {
     arrange(p)
   }
   if(!compact) for(const p of markers)arrange(p,true)
-  return {spots,services,roofs}
+  return {spots,services,roofs,areas}
 }

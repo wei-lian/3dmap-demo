@@ -17,8 +17,8 @@ export function useGuideSelection(campus, focus, restore) {
     } else sync()
   }
   const currentDepth = () => router.options.history.state?.guideDepth || 0
-  const location = (id, depth) => ({
-    name: 'guide', query: {...route.query, object: id}, state: {guideDepth: depth}
+  const location = (id, depth, street) => ({
+    name: 'guide', query: {...route.query, object: id, street}, state: {guideDepth: depth}
   })
 
   function sync() {
@@ -44,6 +44,11 @@ export function useGuideSelection(campus, focus, restore) {
     else router.push(location(target.id, currentDepth() + 1))
   }
 
+  // 从地点详情直接查路时建立独立的导览页，避免历史回退覆盖新路名。
+  function selectStreet(name) {
+    router.push(location(undefined, 0, name))
+  }
+
   function close() {
     if (!object.value) return
     const depth = currentDepth()
@@ -60,5 +65,5 @@ export function useGuideSelection(campus, focus, restore) {
     } else router.replace(location(parent.value.id, depth))
   }
 
-  return { explorer, object, parent, select, back, close }
+  return { explorer, object, parent, select, selectStreet, back, close }
 }

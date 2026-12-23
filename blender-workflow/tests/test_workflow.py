@@ -18,6 +18,28 @@ def png():
 
 
 class WorkflowTests(unittest.TestCase):
+    def test_mascot_uses_only_the_guarded_fixed_sample(self):
+        with patch.object(w, 'guarded', return_value=0) as guarded:
+            with patch.object(sys, 'argv', ['workflow.py', 'campus-sample', '--mascot']):
+                self.assertEqual(w.main(), 0)
+            guarded.assert_called_once()
+            args = guarded.call_args.args[0]
+            self.assertEqual(args.command, 'campus-sample')
+            self.assertTrue(args.mascot)
+            self.assertIsNone(args.blend)
+            self.assertIsNone(args.frames)
+
+    def test_mascot_rejects_other_modes_scenes_and_frames(self):
+        invalid = [['campus'], ['smoke'], ['preview', '--blend', 'scene.blend'],
+                   ['campus-sample', '--frames', '1,2'], ['campus-sample', '--blend', 'scene.blend']]
+        with patch.object(w, 'guarded') as guarded, patch.object(sys, 'stderr'):
+            for options in invalid:
+                with self.subTest(options=options), patch.object(sys, 'argv', ['workflow.py', *options, '--mascot']):
+                    with self.assertRaises(SystemExit) as error:
+                        w.main()
+                    self.assertEqual(error.exception.code, 2)
+            guarded.assert_not_called()
+
     def test_corrupt_frame_and_dependency_invalidation(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

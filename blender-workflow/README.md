@@ -4,6 +4,8 @@
 
 ## 交付入口
 
+- 校园人物包括[小蓝鲸可编辑工程](scenes/campus-whale_v004.blend)和[三男三女的生成器与数据说明](scripts/students/README.md)。网页预览和导出入口见[校园漫游说明](../docs/nanshan/README.md)。蓝鲸单体小样经 `python scripts/workflow.py campus-sample --mascot` 生成，使用独立基线，与整校工程分开保存。
+
 - 打开 `scenes/nanshan_vNNN.blend` 查看南山校区，最新通过检查的版本见 [PROGRESS.md](PROGRESS.md)。在时间轴播放 1 至 24 帧查看一秒步行动作。网页里学生沿人行道行走，在转身时锁定支撑脚。
 - 南山全景、正门、体育中心、反向鸟瞰、行人正面和背面的相机分别为 Campus、Gate、Sports、Reverse、Street、Promenade。使用顶点色预览或渲染模式可查看材质。Web LOD 集合保存仅供网页远景使用的简化网格，默认隐藏。
 - `scenes/street-study_v002.blend` 是南山入口与教学区小样。初始小样 `street-study_v001.blend` 和历版整校工程保留。南山网页模型库为 `../src/views/campus/assets/nanshan-site.glb`，其余五校区沿用原有 `nanshan.glb`。

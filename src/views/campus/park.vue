@@ -1,10 +1,10 @@
 <script setup>
-import { ref, computed, reactive, onMounted, onBeforeUnmount, watch, inject } from 'vue'
+import { ref, computed, reactive, onMounted, onBeforeUnmount, watch, inject, shallowRef, nextTick, defineAsyncComponent } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   Layers, Sun, Moon, Orbit, GalleryVerticalEnd, Focus, ChevronRight, CloudSun, Activity, Users, PlugZap,
   Pause, Play, Building2, TriangleAlert, Unplug, Hand, Rotate3D, MapPin, Route as RouteIcon,
-  ShieldCheck, ArrowUpRight, Landmark
+  ShieldCheck, ArrowUpRight, Landmark, Footprints
 } from 'lucide-vue-next'
 import MapShell from './map-shell.vue'
 import SpatialPanel from './spatial-panel.vue'
@@ -16,11 +16,22 @@ import { statuses } from './models.js'
 import { createScene } from './scene.js'
 import { loadCampusKit } from './blender-kit.js'
 import { shortNames, viewpoints } from './nanshan/views.js'
+import SceneCompass from './navigation/scene-compass.vue'
+import WalkHud from './roam/walk-hud.vue'
+import { selectedLook, personFor } from './people/roster.js'
+import { portrait } from './people/sources.js'
+import { streetIndex, segmentCourse } from './navigation/streets.js'
+import { useStreetRoute } from './navigation/use-street-route.js'
 
 const route = useRoute(), router = useRouter()
 const campus = getCampus(route.query.campus)
 const { buildings } = campus
 const nanshan=campus.key==='nanshan'
+const compass=ref(),street=ref('')
+const streetsIndex=streetIndex(campus)
+const initStreet=useStreetRoute(streetsIndex,street,locateStreet)
+const walk=shallowRef(),hud=ref(),walkError=ref(''),choosing=ref(false),look=ref(selectedLook())
+const CharacterStudio=defineAsyncComponent(()=>import('./people/character-studio.vue'))
 const places = campus.sites.filter(p => !p.wing && !buildings.some(b => b.id === p.id))
 const numbered = nanshan ? campus.sites.filter(p=>p.wing) : []
 const shell = ref(), host = ref(), popup = ref(''), error = ref('')
@@ -29,6 +40,8 @@ const motion = inject('motion'), day = ref(nanshan), weather = ref('晴天')
 const layers = reactive({ buildings: true, roads: true, devices: true, pipes: !nanshan, places: false, district: true })
 const layerNames = { buildings: '建筑', roads: '道路', devices: '设备', pipes: '管线', places: '景点标记', district: '周边街区' }
 if(nanshan){
+  layers.names=true
+  layerNames.names='道路名称'
   layers.labels=true
   layerNames.labels='楼名标注'
 }
@@ -45,6 +58,7 @@ const loading = ref(true)
 // 物体、侧栏、镜头都取自同一个选中对象，避免关闭面板后仍停留在楼层剖面。
 const explorer = createExplorer(campus, { focus })
 const object = explorer.selected
+const course=computed(()=>object.value?.type==='road'?segmentCourse(campus,object.value.index):null)
 const exterior=ref(false)
 const objectParent = computed(() => explorer.getObjectInfo(object.value?.parent))
 const showDetail = computed(() => Boolean(object.value))
@@ -70,7 +84,8 @@ function color(b) {
 }
 
 const state = reactive({
-  layers, day, weather, camera, mode, color, floor, detail: showDetail, motion: motion.active,
+  layers, day, weather, camera, mode, color, floor, street, choosing, detail: showDetail, motion: motion.active,
+  player:computed(()=>look.value.id),
   selected: computed(() => selected.value?.id),
   highlight: computed(() => explorer.highlighted.value?.site?.id),
   activeDevice: computed(() => device.value?.id),
@@ -95,7 +110,39 @@ function stop() {
   camera.value = 'free'
   angle.value = ''
 }
+// 默认从第一人称进入。应用新造型时切到背后跟随，直接在原地看到新角色。
+function startWalk(mode='first'){
+  if(!scene||object.value||walk.value)return
+  stop()
+  popup.value=''
+  walkError.value=''
+  let last
+  try{
+    walk.value=scene.startWalk(look.value,data=>{
+      last=data
+      hud.value?.setPosition(data)
+    },mode)
+    nextTick(()=>hud.value?.setPosition(last))
+  }catch(e){
+    walkError.value='此处暂时无法开始漫游，请返回全景后重试。'
+    console.error(e)
+  }
+}
+function endWalk(){
+  scene?.endWalk()
+  walk.value=null
+}
+function applyLook(value){
+  look.value=value
+  choosing.value=false
+  if(!walk.value)return startWalk('third')
+  walk.value.dress(value)
+  walk.value.showCharacter()
+}
+watch(choosing,open=>walk.value?.pause(open))
 function reset() {
+  if(walk.value)endWalk()
+  street.value=''
   stop()
   exterior.value=false
   popup.value = ''
@@ -103,9 +150,21 @@ function reset() {
   explorer.clearSelection()
   scene?.home()
 }
+// 索引定位跟随道路中心线。校外路名与校内业务路段分开处理。
+function locateStreet(road){
+  if(!road){street.value='';return}
+  stop()
+  popup.value=''
+  layers.names=true
+  layers[road.type==='city'||road.type==='planned'?'district':'roads']=true
+  street.value=road.name
+  scene?.street(road)
+}
 function selectSpatial(id, automatic = false) {
+  street.value=''
   const target = explorer.getObjectInfo(id)
   if (!target) return
+  if(walk.value)endWalk()
   if (!automatic) stop()
   exterior.value=false
   if (!object.value) foldedBeforeDetail = shell.value.folded
@@ -143,10 +202,11 @@ function jumpGuide() {
   router.push({ name: 'guide', query: { ...route.query, object: guideId.value } })
 }
 function view(event) {
+  street.value=''
   const name = event.target.value
   stop()
   if (name === 'district' || name === 'neighborhood') layers.district = true
-  if (name === 'clock' || (nanshan && viewpoints[name])) layers.buildings = true
+  if (name === 'clock' || name === 'postcard' || (nanshan && viewpoints[name])) layers.buildings = true
   scene?.viewpoint(name)
   if (name === 'walker') camera.value = angle.value = name
   else event.target.value = ''
@@ -171,8 +231,13 @@ function cameraMode(next) {
   }
 }
 function hotkey(event) {
-  if (event.key !== 'Escape' || document.querySelector('dialog[open]')) return
+  if (event.key !== 'Escape' || choosing.value || document.querySelector('dialog[open]')) return
+  if(walk.value){
+    if(!hud.value?.closeMenus())endWalk()
+    return
+  }
   if (popup.value) popup.value = ''
+  else if(street.value)street.value=''
   else returnToParent()
 }
 
@@ -185,7 +250,7 @@ watch(() => shell.value?.folded, folded => {
 })
 watch(object, obj => {
   if (route.name === 'campus' && route.query.object !== obj?.id) {
-    router.replace({ query: { ...route.query, object: obj?.id } })
+    router.replace({ query: { ...route.query, object: obj?.id, street:undefined } })
   }
 })
 watch(() => route.query.object, id => {
@@ -195,6 +260,10 @@ watch(() => route.query.object, id => {
 })
 watch(layers, () => {
   const open = popup.value
+  if(street.value){
+    const road=streetsIndex.find(r=>r.name===street.value)
+    if(!layers.names||!(road?.type==='city'||road?.type==='planned'?layers.district:layers.roads))street.value=''
+  }
   if (!layers.roads && camera.value === 'walker') reset()
   if ((!layers.buildings && (object.value?.building||object.value?.site?.wing)) || (!layers.roads && object.value?.type === 'road')) reset()
   else if (!layers.devices && device.value) returnToParent()
@@ -211,7 +280,8 @@ onMounted(async () => {
   if (lifetime.signal.aborted) return
   try {
     scene = createScene(host.value, state, choose, stop, campus, inspect, pickFloor, {
-      selectRoad: chooseRoad, selectSite: id=>selectSpatial(explorer.idOf(id)), hover: hoverBuilding, kit
+      selectRoad: chooseRoad, selectSite: id=>selectSpatial(explorer.idOf(id)), hover: hoverBuilding, kit,
+      streetsIndex,publishView:(angle,labels)=>compass.value?.setView(angle,labels)
     })
   } catch (e) {
     kit?.dispose()
@@ -222,6 +292,7 @@ onMounted(async () => {
   }
   if (object.value) focus(object.value)
   else if (typeof route.query.object === 'string') selectSpatial(route.query.object)
+  initStreet()
   window.addEventListener('keydown', hotkey)
 })
 onBeforeUnmount(() => {
@@ -232,10 +303,10 @@ onBeforeUnmount(() => {
 })
 </script>
 <template>
-  <MapShell :campus="campus" ref="shell" :object-id="guideId" :detail="showDetail" @reset="reset" @zoom="scene?.zoom($event)">
+  <MapShell :campus="campus" ref="shell" :walking="!!walk" :object-id="guideId" :detail="showDetail" @reset="reset" @zoom="scene?.zoom($event)">
     <div class="park-world" :class="{'nanshan-world':nanshan}" ref="host" @pointerdown="popup=''">
       <p v-if="loading" role="status">正在加载校园地图…</p>
-      <template v-if="!error">
+      <template v-if="!error&&!walk">
         <template v-if="!object">
           <template v-if="layers.buildings&&(!nanshan||layers.labels)">
             <button class="pin campus-pin" data-mark="campus" title="返回校园全景" @click="reset"><Landmark/>{{ campus.name }}校区<Focus/></button>
@@ -262,7 +333,7 @@ onBeforeUnmount(() => {
           </button>
         </template>
       </template>
-      <p v-else role="alert">{{error}}</p>
+      <p v-else-if="error" role="alert">{{error}}</p>
       <button v-if="object?.type==='road'" class="pin road-mark" :data-mark="'road-'+object.index" @click.stop="jumpGuide"><RouteIcon/>{{object.segment}}</button>
       <button v-if="state.activeSite&&layers.buildings" class="pin site-pin" data-mark="active-place" @click.stop="jumpGuide">
         <MapPin/>{{object.name}}
@@ -288,7 +359,11 @@ onBeforeUnmount(() => {
       <section v-else-if="object.type==='road'" class="road-detail">
         <div class="road-meter"><RouteIcon/><b>{{object.meters}}</b><span>米 · 估算路段</span></div>
         <div class="road-track"><i/><span>{{object.segment}}</span><i/></div>
-        <div class="road-facts"><div><small>道路类别</small><b>园区人行支路</b></div><div><small>步行通行</small><b class="is-clear"><ShieldCheck/>畅通 · 模拟</b></div></div>
+        <div class="road-facts">
+          <div><small>道路类别</small><b>{{course?.type||'园区人行支路'}}</b></div>
+          <div v-if="course"><small>路段走向</small><b>{{course.axis}}</b></div>
+          <div><small>步行通行</small><b class="is-clear"><ShieldCheck/>畅通 · 模拟</b></div>
+        </div>
         <p>路段沿校内步行路网连接相邻地点，长度按当前示意地图估算。园区没有接入真实路况。</p>
         <button class="bridge-action" @click="jumpGuide"><MapPin/>在 2.5D 地图中探索这段校园道路 <ArrowUpRight/></button>
       </section>
@@ -345,7 +420,19 @@ onBeforeUnmount(() => {
         </button>
       </div>
     </template>
-    <div class="environment glass">
+    <CharacterStudio v-if="choosing" :apply-label="walk?'应用造型':'选好去漫游'" @close="choosing=false" @apply="applyLook"/>
+    <WalkHud v-if="walk" ref="hud" :walk="walk" :campus="campus" :roads="streetsIndex" :look="look" :day="day"
+      @leave="endWalk" @choose="choosing=true" @sun="day=!day"/>
+    <div v-if="!object&&!walk&&!error&&!loading" class="walk-launch glass">
+      <button aria-label="选择漫游角色" :title="'选择漫游角色 · '+personFor(look.id).name" @click="popup='';choosing=true">
+        <img :src="portrait(look.id)" alt=""/><span>{{personFor(look.id).name}}</span>
+      </button>
+      <button @click="startWalk()"><Footprints/>校园漫游</button>
+    </div>
+    <div v-if="walkError" class="walk-error glass" role="alert">{{walkError}}</div>
+    <SceneCompass ref="compass" v-if="!error" :hidden="!!walk" :roads="streetsIndex" :active="street" :enabled="layers.names" :detail="showDetail"
+      @locate="locateStreet" @toggle="layers.names=$event" @north="stop();scene?.north()"/>
+    <div v-if="!walk" class="environment glass">
       <button @click="day=!day"><Sun v-if="day"/><Moon v-else/>{{day?'白天':'夜晚'}}</button>
       <label><CloudSun/><select v-model="weather" aria-label="天气"><option>晴天</option><option>雨天</option><option>雾天</option></select></label>
       <button @click="popup=popup?'':'layers'"><Layers/>图层</button>
@@ -353,10 +440,11 @@ onBeforeUnmount(() => {
     <div v-if="popup" class="layer-menu glass">
       <label v-for="(name,key) in layerNames" :key="key">{{name}}<input type="checkbox" v-model="layers[key]"/></label>
     </div>
-    <div class="park-camera glass">
+    <div v-if="!walk" class="park-camera glass">
       <button @click="toggleDrag" :class="{on:panning}" :title="panning?'点击切换为旋转拖动':'点击切换为平移拖动'"><Hand v-if="panning"/><Rotate3D v-else/>{{panning?'平移':'旋转'}}</button>
       <select v-model="angle" :class="{tracking:camera==='walker'}" aria-label="切换视角" @change="view">
         <option disabled value="">视角</option>
+        <option v-if="!object" value="postcard">校区特写</option>
         <option v-if="!object" value="district">周边鸟瞰</option>
         <option v-if="!object && !nanshan" value="clock">钟楼近景</option>
         <template v-if="!object && nanshan">
@@ -383,6 +471,8 @@ onBeforeUnmount(() => {
   .pin {visibility:hidden;position:absolute;top:0;left:0;border:1px solid color-mix(in srgb,var(--pin),transparent 40%);padding:6px 10px;font-size:13px;background:#071d38ea;color:#fff;border-radius:7px;box-shadow:0 3px 10px #06163366;white-space:nowrap}
   .pin[hidden]{display:none}
   .pin:after {content:'';position:absolute;top:100%;width:1px;height:var(--leader,14px);background:var(--pin);pointer-events:none}
+  // 路名引线与高亮从业务标签下方通过，保留楼名的文字与点击区域。
+  &.nanshan-world .pin{z-index:1}
   &.nanshan-world .building-pin::after {left:50%;transform-origin:top;transform:rotate(var(--tilt,0rad))}
   .site-pin {--pin:#74e8fc;background:#0a3656ed}
   .site-pin svg {width:15px;height:15px}
@@ -476,6 +566,7 @@ onBeforeUnmount(() => {
   .park-camera select.tracking {width:105px;color:var(--tint)}
   .environment label {display:flex;align-items:center;gap:5px}
   .environment,.park-camera,.layer-menu {position:absolute;padding:6px;display:flex;align-items:center;border-radius:12px}
+  .environment,.park-camera {z-index:1}
   .environment {top:20px;right:20px}
   &.has-detail .environment,&.has-detail .layer-menu {right:calc(var(--sheet) + 30px)}
   &.folded:not(.has-detail) .park-camera {left:50%}
@@ -518,7 +609,7 @@ onBeforeUnmount(() => {
   .road-meter{display:flex;align-items:center;gap:9px;padding:14px;border:1px solid #57cfe734;border-radius:11px;background:radial-gradient(ellipse at left,#1188a52b,transparent 75%),#0a294122;color:#80eaff}
   .road-meter svg{width:22px}.road-meter b{font:600 1.9em Arial;color:#f4fcff}.road-meter span{font-size:.92em}
   .road-track{display:flex;align-items:center;gap:9px;margin:19px 1px;color:#e0f7ff;font-size:.97em}.road-track i{width:8px;height:8px;border:2px solid #59e7c0;border-radius:50%;box-shadow:0 0 9px #59e7c0}
-  .road-track i:last-child{border-color:#70dfff;box-shadow:0 0 9px #70dfff}.road-facts{display:grid;grid-template-columns:1fr 1fr;gap:8px}.road-facts>div{padding:10px;border:1px solid var(--rim);border-radius:8px;background:var(--wash)}.road-facts small,.road-facts b{display:block}.road-facts b{margin-top:4px;font-size:.95em}.road-facts .is-clear{display:flex;align-items:center;gap:4px;color:#59e6bc}.road-facts svg{width:14px}
+  .road-track i:last-child{border-color:#70dfff;box-shadow:0 0 9px #70dfff}.road-facts{display:flex;flex-wrap:wrap;gap:8px}.road-facts>div{flex:1 0 84px}.road-facts>div{padding:10px;border:1px solid var(--rim);border-radius:8px;background:var(--wash)}.road-facts small,.road-facts b{display:block}.road-facts b{margin-top:4px;font-size:.95em}.road-facts .is-clear{display:flex;align-items:center;gap:4px;color:#59e6bc}.road-facts svg{width:14px}
   .poi-illustration{display:flex;align-items:center;gap:10px;margin:1px 0 14px;padding:19px;border:1px solid #5dd8e632;border-radius:12px;background:radial-gradient(ellipse at 20% 20%,#2aadc841,transparent 66%),linear-gradient(140deg,#133858,#0b1e36);color:#dffaff}.poi-illustration svg{width:30px;height:30px;color:#71e7ed}.poi-illustration span{font-size:14px;font-weight:600}.poi-detail>.row{padding:8px 2px;border-bottom:1px solid var(--rim)}.poi-detail code{font-size:.9em;color:#76dff4;overflow-wrap:anywhere}.poi-detail p{padding:8px 1px;font-size:1em;line-height:1.8}
   @media(max-width:760px){
     .map-tools {top:10px;left:57px;right:auto!important;width:max-content;padding:3px}

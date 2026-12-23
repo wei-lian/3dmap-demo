@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { ChevronRight, Footprints, MapPin, MapPinned, Route, Signpost, Flag, Milestone, Plus, Compass } from 'lucide-vue-next'
 import { itineraries } from './campus-data.js'
 import { nearbyPlaces } from './nearby.js'
+import { segmentCourse } from './navigation/streets.js'
 import SpatialPanel from './spatial-panel.vue'
 import PaperBuilding from './paper-building.vue'
 import { postcard } from './nanshan/paper-architecture.js'
@@ -28,6 +29,7 @@ const card = computed(() => {
 })
 const canPlan = computed(() => ['building','poi','facility'].includes(props.object.type))
 const categories = { building: '校园建筑', facility: '校园服务', poi: '景点导览', road: '步行路网', junction: '步行路口', hotspot: '人员热区' }
+const course=computed(()=>segmentCourse(props.campus,props.object.index))
 const roadEnd = id => props.explorer.getObjectInfo(props.explorer.idOf(props.campus.places[id] ? id : 'junction:' + id))
 watch(() => props.object.id, () => { around.value = false })
 </script>
@@ -40,6 +42,7 @@ watch(() => props.object.id, () => { around.value = false })
         @locate="emit('locate')" @select="d=>emit('select',d.id)"/>
       <template v-else-if="object.type==='road'">
         <h3>{{ object.segment }}</h3>
+        <p v-if="course">{{course.type}} · 路段走向 {{course.axis}}</p>
         <p>步行约 {{ object.meters }} 米 · {{ Math.max(1,Math.ceil(object.meters/70)) }} 分钟</p>
         <button v-for="id in object.ends" :key="id" class="near-place" @click="emit('select',roadEnd(id).id)">
           <MapPin/>{{ roadEnd(id).name }}<ChevronRight/>

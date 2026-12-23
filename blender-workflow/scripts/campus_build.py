@@ -246,9 +246,13 @@ def main():
     parser.add_argument('--root', type=Path)
     parser.add_argument('--run', type=Path)
     parser.add_argument('--mode')
+    parser.add_argument('--mascot', action='store_true')
     args = parser.parse_args(sys.argv[sys.argv.index('--') + 1:])
     root, run = args.root, args.run
     sample = args.mode == 'campus-sample'
+    if sample and args.mascot:
+        from whale_study import assemble
+        return assemble(root, run)
     # Same procedural inputs can resume after interruption. Any manual edit of
     # the saved project invalidates the cache and is preserved in its own file.
     folder = root / 'scenes'
