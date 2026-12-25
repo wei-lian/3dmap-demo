@@ -1,4 +1,4 @@
-import { AnimationMixer,Group,MathUtils,SRGBColorSpace } from 'three'
+import { AnimationMixer,Group,MathUtils,SRGBColorSpace,Quaternion,Euler } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { fetchKit } from './sources.js'
 import { dressKit,wears } from './costume.js'
@@ -57,8 +57,9 @@ export async function createActor(options,signal,wardrobe=false){
     const eye=meta.eye*scale,height=meta.height*scale
     scene.scale.setScalar(scale)
     const actions=Object.fromEntries(animations.map(clip=>[clip.name,mixer.clipAction(clip)]))
-    const toggles=[],materials=new Set(),lids=[]
+    const toggles=[],materials=new Set(),lids=[],bones=new Map()
     scene.traverse(n=>{
+      if(n.isBone)bones.set(n.name,n)
       if(n.userData.uniform||n.userData.accessory){
         toggles.push(n)
         n.scale.setScalar(1)
@@ -95,8 +96,56 @@ export async function createActor(options,signal,wardrobe=false){
       for(const n of toggles)n.visible=wears(n.userData,style)
     }
     let blink=1.7
+    let poseKind='neutral',poseAmount=0
+    const poseRotations=new Map(),posePositions=new Map()
+    const restorePose=()=>{
+      for(const [bone,rotation] of poseRotations)bone.quaternion.copy(rotation)
+      for(const [bone,position] of posePositions)bone.position.copy(position)
+      poseRotations.clear();posePositions.clear()
+    }
+    const bone=(...names)=>names.map(name=>bones.get(name)).find(Boolean)
+    const rotate=(target,x=0,y=0,z=0)=>{
+      const node=typeof target==='string'?bone(target):target
+      if(!node)return
+      if(!poseRotations.has(node))poseRotations.set(node,node.quaternion.clone())
+      node.quaternion.multiply(new Quaternion().setFromEuler(new Euler(x,y,z)))
+    }
+    const move=(target,x=0,y=0,z=0)=>{
+      const node=typeof target==='string'?bone(target):target
+      if(!node)return
+      if(!posePositions.has(node))posePositions.set(node,node.position.clone())
+      node.position.x+=x;node.position.y+=y;node.position.z+=z
+    }
+    // GLB 资产保留原始走跑动画，跳跃和蹲下用轻量叠加姿态实现，人物动作会随不同骨架自动适配。
+    function applyPose(){
+      const amount=MathUtils.clamp(poseAmount,0,1)
+      if(!amount||poseKind==='neutral')return
+      const crouch=poseKind==='crouch'
+      const jump=poseKind==='jump'
+      const hips=bone('Hips','Pelvis')
+      if(crouch){
+        move(hips,0,-.12*amount,0)
+        rotate('spine01',.2*amount);rotate('spine03',.16*amount);rotate('Spine',.18*amount)
+        rotate('upperleg01_L',-.52*amount);rotate('upperleg01_R',-.52*amount)
+        rotate('ThighL',-.52*amount);rotate('ThighR',-.52*amount)
+        rotate('lowerleg01_L',.72*amount);rotate('lowerleg01_R',.72*amount)
+        rotate('ShinL',.72*amount);rotate('ShinR',.72*amount)
+        rotate('head',-.1*amount);rotate('Head',-.1*amount)
+      }else if(jump){
+        rotate('upperleg01_L',-.25*amount);rotate('upperleg01_R',-.25*amount)
+        rotate('ThighL',-.25*amount);rotate('ThighR',-.25*amount)
+        rotate('lowerleg01_L',.45*amount);rotate('lowerleg01_R',.45*amount)
+        rotate('ShinL',.45*amount);rotate('ShinR',.45*amount)
+        rotate('upperarm01_L',-.3*amount);rotate('upperarm01_R',-.3*amount)
+        rotate('ArmL',-.3*amount);rotate('ArmR',-.3*amount)
+        rotate('spine01',-.08*amount);rotate('Spine',-.08*amount)
+      }
+    }
+    function pose(name='neutral',amount=1){poseKind=name;poseAmount=amount}
     function advanceMixer(dt){
+      restorePose()
       mixer.update(dt)
+      applyPose()
       if(!lids.length||!dt)return
       blink=(blink+dt)%4.35
       const amount=Math.max(0,1-Math.abs(blink-3.91)/.124)
@@ -128,7 +177,7 @@ export async function createActor(options,signal,wardrobe=false){
     }
     dress(look)
     action('Idle',true)
-    return {root,look,eye:eye||1.05,height,stride,runStride,dress,action,walk,daylight,dispose,
+    return {root,look,eye:eye||1.05,height,stride,runStride,dress,action,walk,pose,daylight,dispose,
       gestureTime:name=>actions[clipFor(name)]?.getClip().duration||2,
       tick(dt){advanceMixer(MathUtils.clamp(dt,0,.1))}}
   }catch(e){

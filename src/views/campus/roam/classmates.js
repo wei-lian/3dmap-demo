@@ -16,6 +16,7 @@ function dress(i,runner){
 // 全校 38 个独立位置，近处最多保留五位同学的完整模型。镜头附近不会同时显示玩家的替身。
 export function studentsOnCampus(campus,roads,kit,walkers,walkways,sample){
   const scale=metre(campus)
+  const bodyRadius=scale*.58
   const residents=walkers.map((root,i)=>({root,body:root.children.find(n=>n.userData.joint==='pelvis'),
     look:normalizeLook({id:['yan','chen','yue'][i]})}))
   const paths=campus.wings?extraWalks(walkways,campus):[]
@@ -41,6 +42,45 @@ export function studentsOnCampus(campus,roads,kit,walkers,walkways,sample){
   })
   for(const person of residents)person.previous=new Vector3()
   let disposed=false,inflight=0
+  // 先按路网采样，再做两轮局部推离。这样同向行人保持队列，迎面行人也不会合并成一个模型。
+  function separate(playerPoint){
+    const moving=residents.filter(person=>person.root.visible!==false||person.path)
+    for(let pass=0;pass<2;pass++){
+      for(let i=0;i<moving.length;i++)for(let j=i+1;j<moving.length;j++){
+        const a=moving[i],b=moving[j]
+        let dx=a.root.position.x-b.root.position.x,dz=a.root.position.z-b.root.position.z
+        const distance=Math.hypot(dx,dz),minimum=bodyRadius*2
+        if(distance>=minimum)continue
+        if(distance<1e-5){const angle=(i*2.41+j*.73);dx=Math.cos(angle);dz=Math.sin(angle)}
+        else {dx/=distance;dz/=distance}
+        const push=(minimum-(distance||0))*.52
+        a.root.position.x+=dx*push;a.root.position.z+=dz*push
+        b.root.position.x-=dx*push;b.root.position.z-=dz*push
+      }
+    }
+    if(!playerPoint)return
+    const px=playerPoint.x,pz=playerPoint.z
+    for(const person of moving){
+      let dx=person.root.position.x-px,dz=person.root.position.z-pz
+      const distance=Math.hypot(dx,dz),minimum=bodyRadius*1.72
+      if(distance>=minimum)continue
+      if(distance<1e-5){dx=1;dz=0}else{dx/=distance;dz/=distance}
+      const push=minimum-(distance||0)
+      person.root.position.x+=dx*push;person.root.position.z+=dz*push
+    }
+  }
+  function resolvePosition(position,radius=bodyRadius){
+    const next={x:position.x,y:position.y,z:position.z}
+    for(const person of residents){
+      const dx=next.x-person.root.position.x,dz=next.z-person.root.position.z
+      const distance=Math.hypot(dx,dz),minimum=radius+bodyRadius*.82
+      if(distance>=minimum)continue
+      const angle=distance<1e-5?person.root.id*.37:Math.atan2(dz,dx)
+      next.x=person.root.position.x+Math.cos(angle)*minimum
+      next.z=person.root.position.z+Math.sin(angle)*minimum
+    }
+    return next
+  }
   function release(person){
     person.job?.abort()
     person.job=null
@@ -66,11 +106,14 @@ export function studentsOnCampus(campus,roads,kit,walkers,walkways,sample){
       // 请求失败时继续使用远景替身，离开再靠近可重试。
     }finally{inflight--}
   }
-  function update(camera,time,dt,enabled,player,day){
+  function update(camera,time,dt,enabled,player,day,playerPoint){
     const nearest=[]
     batch?.begin(camera)
     for(const person of residents){
       if(enabled)person.move?.(time)
+    }
+    if(enabled)separate(playerPoint)
+    for(const person of residents){
       const d=enabled?camera.position.distanceTo(person.root.position)/scale:Infinity
       person.root.visible=!(player===person.look.id&&(person.look.id==='luyou'||d<55))
       if(!person.root.visible||d>(person.job?54:43))continue
@@ -105,5 +148,5 @@ export function studentsOnCampus(campus,roads,kit,walkers,walkways,sample){
     }
     batch?.end()
   }
-  return {update,dispose(){disposed=true;residents.forEach(release)}}
+  return {update,resolvePosition,dispose(){disposed=true;residents.forEach(release)}}
 }

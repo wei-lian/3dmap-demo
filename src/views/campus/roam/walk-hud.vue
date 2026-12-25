@@ -1,6 +1,6 @@
 <script setup>
 import { ref, computed, onBeforeUnmount, onMounted } from 'vue'
-import { Eye, PersonStanding, X, MapPin, Footprints, Hand, ChevronDown, RotateCcw, CircleHelp, Camera, Sun, Moon, RefreshCw, Pause, Play, Check, Navigation, CornerUpRight, CornerUpLeft, HeartHandshake } from 'lucide-vue-next'
+import { Eye, PersonStanding, X, MapPin, Footprints, Hand, ChevronDown, RotateCcw, CircleHelp, Camera, Sun, Moon, RefreshCw, Pause, Play, Check, Navigation, CornerUpRight, CornerUpLeft, HeartHandshake, ArrowUp, BriefcaseBusiness, BarChart3, ShieldCheck, Route as RouteIcon } from 'lucide-vue-next'
 import LocalMap from './local-map.vue'
 import RoamOverview from './roam-overview.vue'
 import { headingName } from '../navigation/streets.js'
@@ -13,7 +13,7 @@ const props=defineProps({campus:Object,roads:Array,look:Object,walk:Object,day:B
 const emit=defineEmits(['leave','choose','sun'])
 const current=computed(()=>personFor(props.look.id))
 const stops=stopsFor(props.campus)
-const state=ref(),help=ref(false),menu=ref(false),knob=ref(),hud=ref()
+const state=ref(),help=ref(false),menu=ref(false),product=ref(false),knob=ref(),hud=ref()
 const nextMode=computed(()=>state.value?.first?'第三人称':'第一人称')
 const trip=computed(()=>state.value?.trip)
 const arrived=computed(()=>trip.value?.status==='arrived')
@@ -29,13 +29,13 @@ const guide=computed(()=>{
 let drag
 function setPosition(next){state.value=next}
 function closeMenus(){
-  if(!menu.value&&!help.value)return false
-  menu.value=help.value=false
+  if(!menu.value&&!help.value&&!product.value)return false
+  menu.value=help.value=product.value=false
   props.walk.pause(false)
   return true
 }
 function toggle(name){
-  const target=name==='help'?help:menu
+  const target=name==='help'?help:name==='product'?product:menu
   const open=!target.value
   closeMenus()
   if(open){target.value=true;props.walk.pause(true)}
@@ -97,15 +97,28 @@ defineExpose({setPosition,closeMenus})
       <button class="glass" title="回到漫游起点 (R)" aria-label="回到漫游起点" @click="jump('gate')"><RotateCcw/></button>
       <button class="glass" :title="day?'切换夜晚':'切换白天'" :aria-label="day?'切换夜晚':'切换白天'" @click="emit('sun')"><Sun v-if="day"/><Moon v-else/></button>
       <button class="glass" title="操作说明" aria-label="操作说明" :aria-expanded="help" @click="toggle('help')"><CircleHelp/></button>
+      <button class="glass" title="产品蓝图" aria-label="产品蓝图" :aria-expanded="product" @click="toggle('product')"><BriefcaseBusiness/></button>
     </div>
     <RoamOverview v-if="menu" :campus="campus" :roads="roads" :stops="stops" :position="state"
       @jump="jump" @go="closeMenus();walk.navigate($event)" @close="closeMenus"/>
     <div v-else-if="help" class="roam-help glass">
       <div class="row"><b>校园漫游</b><button aria-label="关闭操作说明" @click="closeMenus"><X/></button></div>
       <p>用左下摇杆或 WASD、方向键移动。按住 Shift {{current.guest?'快走':'跑步'}}，拖动画面转头，Q 和 E 左右转向。</p>
+      <p>Space 跳跃，X 蹲下或起身。角色会避开建筑、树木和附近行人，跑步会自动匹配步幅。</p>
       <p>C 切换人称，{{current.guest?'F 点头':'F 挥手，B 鞠躬'}}，R 回到起点。第三人称可用滚轮拉近或拉远。点击小地图朝北，按 Esc 退出漫游。</p>
       <p v-if="campus.wings">选择目的地后沿路自动行走。P 暂停或继续，按方向键或推动摇杆接管。也可在目的地面板选择快速到达。</p>
       <small>小地图北朝上，箭头表示视线。位置与里程为模型估算，仅供体验。</small>
+    </div>
+    <div v-else-if="product" class="roam-product glass">
+      <div class="row"><div><small class="eyebrow">3D CAMPUS PRODUCT BLUEPRINT</small><b>这张地图可以卖什么</b></div><button aria-label="关闭产品蓝图" @click="closeMenus"><X/></button></div>
+      <p class="product-lead">把一次性三维展示，升级成可持续运营的园区数字底座。</p>
+      <div class="product-grid">
+        <article><BarChart3/><div><b>运营驾驶舱</b><small>接入能耗、设备和人流后，用楼层剖面快速定位异常。</small></div></article>
+        <article><RouteIcon/><div><b>访客导览与招商</b><small>自动路线、角色漫游和场景讲解，让客户在浏览器里完成参观。</small></div></article>
+        <article><ShieldCheck/><div><b>安全演练与应急指挥</b><small>复用路网和人流模型，模拟疏散、封控和设施巡检路径。</small></div></article>
+      </div>
+      <div class="product-stack"><span>可交付模块</span><div><i>三维底图</i><i>楼层剖面</i><i>设备档案</i><i>人流热区</i><i>路线导航</i></div></div>
+      <div class="product-next"><strong>适合学校、园区、文旅和产业园</strong><small>先做一张可演示的场景，再按数据接入、权限和大屏端逐步扩展。</small></div>
     </div>
     <div v-if="trip" class="roam-guidance glass" :data-phase="trip.status" aria-label="自动行走">
       <div class="journey-icon">
@@ -144,6 +157,8 @@ defineExpose({setPosition,closeMenus})
       <button v-else title="挥手 (F)" :disabled="state.failed||state.loading" :aria-pressed="state.waving" @click="closeMenus();walk.wave()"><Hand/>挥手</button>
       <button v-if="!current.guest" title="鞠躬 (B)" :disabled="state.failed||state.loading" :aria-pressed="state.bowing" @click="closeMenus();walk.wave('Bow')"><HeartHandshake/>鞠躬</button>
       <button :title="current.guest?'切换快走':'切换跑步'" :aria-pressed="state.fast" @click="closeMenus();walk.fast()"><Footprints/>{{current.guest?'快走':'跑步'}}</button>
+      <button title="跳跃 (Space)" :disabled="state.failed||state.loading||state.jumping" :aria-pressed="state.jumping" @click="closeMenus();walk.jump()"><ArrowUp/>跳跃</button>
+      <button title="蹲下 (X)" :aria-pressed="state.crouched" @click="closeMenus();walk.toggleCrouch()"><PersonStanding/>{{state.crouched?'起身':'蹲下'}}</button>
     </div>
   </div>
 </template>

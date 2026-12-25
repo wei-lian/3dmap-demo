@@ -397,7 +397,7 @@ export function createScene(host,state,select,cancelFlight,campus,inspect,select
       materials??=createWalkMaterials(scene,terrain,site)
       if(kit)plants??=detailedPlants(scene,terrain,site.trees)
     }
-    const next=createRoamer({campus,roads:streetsIndex,ground:walkingSurface,camera,canvas,scene,renderer,sun:updateWeather.sunDirection,look,publish,mode,street:state.street})
+    const next=createRoamer({campus,roads:streetsIndex,ground:walkingSurface,camera,canvas,scene,renderer,sun:updateWeather.sunDirection,look,publish,mode,street:state.street,crowd:classmates})
     savedView={eye:camera.position.clone(),target:controls.target.clone(),near:camera.near,far:camera.far,reframe}
     flight=reframe=down=pointer=null
     highlight()
@@ -456,7 +456,7 @@ export function createScene(host,state,select,cancelFlight,campus,inspect,select
     scene.fog.density=(state.weather==='雾天'?.0095:state.weather==='雨天'?.005:state.day?.0036:.0043)*(real?1:.31)
     materials?.update(camera,state.day,state.weather)
     plants?.update(camera)
-    classmates.update(camera,time,state.motion?dt:0,true,state.player,state.day)
+    classmates.update(camera,time,state.motion?dt:0,true,state.player,state.day,roaming?.getPosition?.())
     renderer.render(scene,camera)
   }
   function fly(target,eye,instant=false){

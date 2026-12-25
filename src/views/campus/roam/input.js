@@ -1,4 +1,4 @@
-const keys=new Set(['KeyW','KeyA','KeyS','KeyD','KeyQ','KeyE','KeyC','KeyR','KeyF','KeyP','KeyB',
+const keys=new Set(['KeyW','KeyA','KeyS','KeyD','KeyQ','KeyE','KeyC','KeyR','KeyF','KeyP','KeyB','KeyX','Space',
   'ArrowUp','ArrowDown','ArrowLeft','ArrowRight','ShiftLeft','ShiftRight'])
 
 // 键盘、触屏摇杆与画布拖动互不抢占指针；失焦、开弹框和离开页面时释放所有输入。
@@ -23,6 +23,8 @@ export function bindInput(canvas,actions){
       if(e.code==='KeyF')actions.wave()
       if(e.code==='KeyP')actions.toggleTrip()
       if(e.code==='KeyB')actions.bow()
+      if(e.code==='KeyX')actions.toggleCrouch?.()
+      if(e.code==='Space')actions.jump?.()
     }
     held.add(e.code)
   }

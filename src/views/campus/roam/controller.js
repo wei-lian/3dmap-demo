@@ -6,7 +6,7 @@ import { waymarks } from './waymarks.js'
 import { walkingShadow } from './shadow.js'
 
 // 镜头和人物使用同一个脚底位置。近墙自动拉近第三人称镜头，退回空旷区域时平缓拉远。
-export function createRoamer({campus,roads,ground,camera,canvas,scene,renderer,sun,look,publish,mode,street}){
+export function createRoamer({campus,roads,ground,camera,canvas,scene,renderer,sun,look,publish,mode,street,crowd}){
   const scale=ground.scale
   const stops=stopsFor(campus,canvas.clientWidth/canvas.clientHeight<.85)
   const at=new Vector3(),chase=new Vector3()
@@ -14,10 +14,12 @@ export function createRoamer({campus,roads,ground,camera,canvas,scene,renderer,s
   let trip,markers,destination,lookAround=0,arrivalTime=0,goalYaw=null
   let actor,request,paused=false,destroyed=false,loading=false,failed=false,first=mode!=='third'
   let yaw=0,pitch=0,facingAngle=0,range=3.55,arm=3.55,fast=false,waving=0
+  let crouched=false,jumpTime=0
+  const jumpDuration=.82,jumpHeight=.92
   let gesture='',shoulder=0
   let p,eyeY,moved=0,stuck=0,elapsed=0,viewPitch=0,stop='gate'
   const input=bindInput(canvas,{
-    restart:()=>teleport('gate'),wave,bow:()=>wave('Bow'),switchView,turn,toggleTrip,zoom(step){range=MathUtils.clamp(range+step*.4,2.25,6.3)}
+    restart:()=>teleport('gate'),wave,bow:()=>wave('Bow'),jump,toggleCrouch,switchView,turn,toggleTrip,zoom(step){range=MathUtils.clamp(range+step*.4,2.25,6.3)}
   })
   // 迟到的旧角色不可覆盖新的造型。模型加载失败时保留第一人称操作。
   async function dress(next){
@@ -102,7 +104,8 @@ export function createRoamer({campus,roads,ground,camera,canvas,scene,renderer,s
     viewPitch=first?.032:-.103
     arm=range
     shoulder=0
-    moved=stuck=waving=0
+    moved=stuck=waving=jumpTime=0
+    crouched=false
     stop=key
     report()
     return true
@@ -129,12 +132,28 @@ export function createRoamer({campus,roads,ground,camera,canvas,scene,renderer,s
     waving=actor.gestureTime(name)
     report()
   }
+  function jump(){
+    if(!actor||failed||loading||jumpTime>0||crouched||trip?.status==='walking')return false
+    jumpTime=jumpDuration
+    waving=0
+    report()
+    return true
+  }
+  function toggleCrouch(){
+    if(!actor||failed||loading||jumpTime>0)return false
+    crouched=!crouched
+    waving=0
+    report()
+    return crouched
+  }
   function report(){
     if(!p||destroyed)return
     const heading=(Math.round(MathUtils.radToDeg(yaw))%360+360)%360
     publish({...streetHere(campus,roads,p,scale),first,loading,failed,fast,heading,stop,
       trip:trip?.info()||(destination?{status:'blocked',name:'未找到可通行路线',line:[]}:null),
-      x:p.x,z:p.z,eye:actor?.eye,feet:p.y,meters:Math.floor(moved),blocked:stuck>.23,waving:waving>0&&gesture==='Wave',bowing:waving>0&&gesture==='Bow'})
+      x:p.x,z:p.z,eye:actor?.eye,feet:p.y,meters:Math.floor(moved),blocked:stuck>.23,
+      motion:jumpTime>0?'jump':crouched?'crouch':fast?'run':'walk',jumping:jumpTime>0,crouched,
+      waving:waving>0&&gesture==='Wave',bowing:waving>0&&gesture==='Bow'})
     elapsed=0
   }
   function update(dt,motion,day,weather){
@@ -143,11 +162,20 @@ export function createRoamer({campus,roads,ground,camera,canvas,scene,renderer,s
     if(destination&&(controls.forward||controls.right))cancelTrip()
     if(controls.rotate)turn(controls.rotate*dt*1.7,0)
     const [dx,dz]=motionVector(yaw,controls.forward,controls.right)
-    const run=controls.fast||fast
-    const speed=look.id==='luyou'?(run?.89:.57):look.id==='whale'?(run?1.49:.87):look.id==='whale-student'?(run?2.32:1.32):run?2.68:1.52
+    const run=!crouched&&(controls.fast||fast)
+    const baseSpeed=look.id==='luyou'?(run?.89:.57):look.id==='whale'?(run?1.49:.87):look.id==='whale-student'?(run?2.32:1.32):run?2.68:1.52
+    const speed=baseSpeed*(crouched?.52:1)
     const step=dt*speed*scale
     const auto=trip?.status==='walking'
-    const next=auto?trip.advance(p,loading?0:step):ground.advance(p,dx*step,dz*step)
+    jumpTime=Math.max(0,jumpTime-dt)
+    let next=auto?trip.advance(p,loading?0:step):ground.advance(p,dx*step,dz*step)
+    if(!auto&&crowd?.resolvePosition){
+      const safe=crowd.resolvePosition(next,scale*.31)
+      const stand=ground.stand(safe.x,safe.z)
+      if(stand)next=stand
+    }
+    const jumpProgress=jumpTime?1-jumpTime/jumpDuration:1
+    const jumpLift=jumpTime?Math.sin(Math.PI*jumpProgress)*jumpHeight*scale:0
     lookAround=Math.max(0,lookAround-dt)
     if(auto&&trip.status==='arrived'){
       stop=trip.info().id
@@ -186,7 +214,10 @@ export function createRoamer({campus,roads,ground,camera,canvas,scene,renderer,s
     }
     if(actor){
       actor.daylight(day)
-      actor.root.position.set(p.x,p.y+.002*scale,p.z)
+      const pose=jumpTime?'jump':crouched?'crouch':'neutral'
+      actor.pose(pose,jumpTime?Math.sin(Math.PI*jumpProgress):crouched?1:0)
+      actor.root.scale.set(scale,scale*(crouched?.82:1),scale)
+      actor.root.position.set(p.x,p.y+.002*scale+jumpLift,p.z)
       actor.root.rotation.y=facingAngle
       if(waving>0){
         actor.tick(dt)
@@ -195,7 +226,7 @@ export function createRoamer({campus,roads,ground,camera,canvas,scene,renderer,s
     }
     eyeY=MathUtils.damp(eyeY,p.y,17,dt)
     const follow=!first&&!!actor
-    const eye=actor?.eye||(look.id==='luyou'?1.174:look.id==='whale'?.84:look.id==='whale-student'?1.32:1.62)
+    const eye=(actor?.eye||(look.id==='luyou'?1.174:look.id==='whale'?.84:look.id==='whale-student'?1.32:1.62))-(crouched?.42:0)
     // 导航时略从肩后俯看，避免宽帽和背包挡住路面箭头。临近目标再回到中央。
     const guiding=follow&&trip&&!waving&&['walking','paused'].includes(trip.status)
     const narrow=canvas.clientWidth/canvas.clientHeight<.8
@@ -239,7 +270,8 @@ export function createRoamer({campus,roads,ground,camera,canvas,scene,renderer,s
     throw Error('漫游起点不在可行走区域')
   }
   dress(look)
-  return {update,switchView,teleport,dress,wave,dispose,navigate,toggleTrip,cancelTrip,
+  return {update,switchView,teleport,dress,wave,jump,toggleCrouch,dispose,navigate,toggleTrip,cancelTrip,
+    getPosition(){return p},
     showCharacter(){first=false;pitch=0;report()},
     north(){yaw=0;pitch=0;lookAround=3;report()},
     fast(){fast=!fast;report()},stick:input.stick,
