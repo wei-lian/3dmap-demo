@@ -3,7 +3,10 @@ import { createRouter, createWebHashHistory } from 'vue-router'
 export const router = createRouter({
   history: createWebHashHistory(),
   routes: [
-    { path: '/', redirect: '/overview' },
+    { path: '/', redirect: '/shaoxing' },
+    { path: '/shaoxing', name: 'shaoxing', component: () => import('./views/shaoxing/atlas.vue'), meta: { title: '绍兴三维地图', map: true } },
+    { path: '/shaoxing/show', name: 'shaoxing-show', component: () => import('./views/shaoxing/tour/city-tour.vue'), meta: { title: '水城绍兴 · 三维城市漫游', map: true } },
+    { path: '/nanchang', name: 'nanchang', component: () => import('./views/nanchang/atlas.vue'), meta: { title: '南昌三维地图', map: true } },
     { path: '/campus', name: 'campus', component: () => import('./views/campus/campus-entry.vue'), meta: { title: '3D 智慧园区', map: true } },
     { path: '/guide', name: 'guide', component: () => import('./views/campus/guide.vue'), meta: { title: '手绘导览', map: true } },
     { path: '/overview', name: 'overview', component: () => import('./views/overview.vue'), meta: { title: '学生概况', eyebrow: 'STUDENT OVERVIEW' } },

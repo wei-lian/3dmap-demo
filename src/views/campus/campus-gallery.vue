@@ -35,6 +35,7 @@ onBeforeUnmount(()=>document.removeEventListener('fullscreenchange',sync))
     <header>
       <div class="map-brand"><Landmark :size="28"/><strong>绍兴大学</strong></div>
       <nav>
+        <router-link :to="{name:'shaoxing',query:{year:route.query.year}}"><MapPin :size="17"/>绍兴三维地图</router-link>
         <router-link :to="{name:'campus',query:{year:route.query.year}}"><Box :size="17"/>3D 智慧园区</router-link>
         <router-link :to="{name:'guide',query:{year:route.query.year}}"><Map :size="17"/>2.5D 导览</router-link>
       </nav>

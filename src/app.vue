@@ -50,7 +50,7 @@ async function toggleFullscreen() {
 function fullscreenChanged() { fullscreen.value = Boolean(document.fullscreenElement) }
 watch(requestKey, () => {
   kind.value = ''; selected.value = null; notice.value = ''
-  document.title = route.meta.map ? '绍兴大学 · ' + route.meta.title : '绍兴大学 · 统计学院学生发展数据驾驶舱'
+  document.title = route.meta.map && ['shaoxing', 'shaoxing-show', 'nanchang'].includes(route.name) ? route.meta.title : route.meta.map ? '绍兴大学 · ' + route.meta.title : '绍兴大学 · 统计学院学生发展数据驾驶舱'
   if (route.meta.map) {
     sequence++; controller?.abort(); clearTimeout(cooldown); loading.value = false
     return
