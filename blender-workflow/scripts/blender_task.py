@@ -232,6 +232,9 @@ def main():
     args = parser.parse_args(sys.argv[sys.argv.index('--') + 1:])
     root, run = args.root, args.run
     source = build_smoke(root) if args.mode == 'smoke' else args.blend
+    if args.mode == 'shaoxing':
+        from shaoxing.build import build
+        source = build(root)
     start = time.perf_counter()
     bpy.ops.wm.open_mainfile(filepath=str(source), load_ui=False, use_scripts=False)
     result = audit(root, time.perf_counter() - start)

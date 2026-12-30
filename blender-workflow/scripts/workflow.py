@@ -277,6 +277,10 @@ def guarded(args):
     mascot = campus and args.command == 'campus-sample' and getattr(args,'mascot',False)
     study = getattr(args, 'study', None) if mascot else None
     smoke = args.command == 'smoke' or campus
+    if args.command == 'shaoxing':
+        args.estimate_ram = max(args.estimate_ram, 2.5)
+        args.estimate_disk = max(args.estimate_disk, .65)
+        args.timeout = min(args.timeout, cfg['timeout_seconds'])
     if campus:
         args.estimate_ram = max(args.estimate_ram, 1.22 if study else .78 if mascot else .84 if args.command == 'campus-sample' else 1.17)
         args.timeout = min(args.timeout, cfg['timeout_seconds'])
@@ -372,7 +376,7 @@ def guarded(args):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('command', choices=['detect', 'smoke', 'check', 'preview', 'campus-sample', 'campus'])
+    parser.add_argument('command', choices=['detect', 'smoke', 'check', 'preview', 'campus-sample', 'campus', 'shaoxing'])
     parser.add_argument('--blend')
     parser.add_argument('--mascot', action='store_true', help='bounded campus guide study only (campus-sample)')
     parser.add_argument('--form', choices=('child','student','adult'), help='one built-in mascot only')
@@ -382,6 +386,8 @@ def main():
     parser.add_argument('--estimate-disk', type=float, default=0.1, help='additional peak output/cache GiB')
     parser.add_argument('--timeout', type=int, default=180, help='bounded preview/check time budget')
     args = parser.parse_args()
+    if args.command == 'shaoxing' and (args.blend or args.frames):
+        parser.error('shaoxing builds only the prepared atlas, use preview separately')
     if args.study and (args.form or not args.mascot):
         parser.error('--study requires campus-sample --mascot without --form')
     if args.form and not args.mascot:
