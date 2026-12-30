@@ -1,0 +1,848 @@
+{
+  "meta": {
+    "city": "绍兴市",
+    "year": 2025,
+    "demo": true,
+    "source": "演示数据，待接入",
+    "notice": "最终以官方发布为准",
+    "credit": "© OpenStreetMap contributors · 地形与街景模型为示意"
+  },
+  "metrics": [
+    {
+      "id": "area",
+      "keywords": ["城市面积", "全市面积", "占地面积"],
+      "title": "市域面积",
+      "value": 8274.79,
+      "unit": "km²",
+      "trend": null,
+      "source": "演示数据，待接入"
+    },
+    {
+      "id": "population",
+      "keywords": ["有多少人", "人口多少", "常住多少", "多少人口", "人口规模"],
+      "title": "常住人口",
+      "value": 535.3,
+      "unit": "万人",
+      "trend": 0.8,
+      "source": "演示数据，待接入"
+    },
+    {
+      "id": "registered",
+      "keywords": ["户籍人数"],
+      "title": "户籍人口",
+      "value": 448.6,
+      "unit": "万人",
+      "trend": -0.3,
+      "source": "演示数据，待接入"
+    },
+    {
+      "id": "gdp",
+      "keywords": ["GDP", "生产总值"],
+      "title": "地区生产总值",
+      "value": 8369.2,
+      "unit": "亿元",
+      "trend": 5.6,
+      "source": "演示数据，待接入"
+    },
+    {
+      "id": "spots",
+      "keywords": ["景区数", "多少景区", "多少家景区", "几个景区", "景点数量"],
+      "title": "A级景区",
+      "value": 96,
+      "unit": "家",
+      "trend": 4.3,
+      "source": "演示数据，待接入"
+    },
+    {
+      "id": "visitors",
+      "keywords": ["游客量", "游客人数", "接待游客", "游客人次"],
+      "title": "游客接待量",
+      "value": 8916.5,
+      "unit": "万人次",
+      "trend": 9.2,
+      "source": "演示数据，待接入"
+    },
+    {
+      "id": "heritage",
+      "title": "历史文化保护点",
+      "value": 329,
+      "unit": "处",
+      "trend": 3.1,
+      "source": "演示数据，待接入"
+    },
+    {
+      "id": "tourism",
+      "title": "旅游收入",
+      "value": 982.6,
+      "unit": "亿元",
+      "trend": 8.3,
+      "source": "演示数据，待接入"
+    },
+    {
+      "id": "schools",
+      "keywords": ["学校数", "几所学校", "多少学校", "多少所学校"],
+      "title": "各类学校",
+      "value": 1078,
+      "unit": "所",
+      "trend": 1.2,
+      "source": "演示数据，待接入"
+    },
+    {
+      "id": "students",
+      "keywords": ["学生数", "多少学生"],
+      "title": "在校学生",
+      "value": 84.6,
+      "unit": "万人",
+      "trend": 2.4,
+      "source": "演示数据，待接入"
+    },
+    {
+      "id": "colleges",
+      "title": "高等院校",
+      "value": 12,
+      "unit": "所",
+      "trend": 0,
+      "source": "演示数据，待接入"
+    },
+    {
+      "id": "teachers",
+      "title": "专任教师",
+      "value": 6.83,
+      "unit": "万人",
+      "trend": 1.7,
+      "source": "演示数据，待接入"
+    },
+    {
+      "id": "parks",
+      "keywords": ["多少个园区", "园区数量", "几个园区"],
+      "title": "产业园区",
+      "value": 38,
+      "unit": "个",
+      "trend": 2.7,
+      "source": "演示数据，待接入"
+    },
+    {
+      "id": "industry",
+      "title": "规上工业增加值",
+      "value": 2416.8,
+      "unit": "亿元",
+      "trend": 7.2,
+      "source": "演示数据，待接入"
+    },
+    {
+      "id": "services",
+      "title": "服务业增加值",
+      "value": 4385.5,
+      "unit": "亿元",
+      "trend": 6.8,
+      "source": "演示数据，待接入"
+    },
+    {
+      "id": "roads",
+      "title": "公路里程",
+      "value": 11263,
+      "unit": "km",
+      "trend": 1.6,
+      "source": "演示数据，待接入"
+    },
+    {
+      "id": "stops",
+      "keywords": ["公交站", "车站数量"],
+      "title": "公交站点",
+      "value": 6902,
+      "unit": "个",
+      "trend": 2.7,
+      "source": "演示数据，待接入"
+    },
+    {
+      "id": "transit",
+      "title": "公交线路",
+      "value": 486,
+      "unit": "条",
+      "trend": 5.4,
+      "source": "演示数据，待接入"
+    },
+    {
+      "id": "rail",
+      "title": "轨道交通里程",
+      "value": 68.4,
+      "unit": "km",
+      "trend": 6.7,
+      "source": "演示数据，待接入"
+    },
+    {
+      "id": "projects",
+      "keywords": ["项目数", "多少个项目", "多少项目"],
+      "title": "重点项目",
+      "value": 182,
+      "unit": "个",
+      "trend": 5.2,
+      "source": "演示数据，待接入"
+    },
+    {
+      "id": "funds",
+      "title": "年度计划投资",
+      "value": 715.2,
+      "unit": "亿元",
+      "trend": 6.3,
+      "source": "演示数据，待接入"
+    },
+    {
+      "id": "finished",
+      "title": "竣工项目",
+      "value": 97,
+      "unit": "个",
+      "trend": 4.3,
+      "source": "演示数据，待接入"
+    },
+    {
+      "id": "investment",
+      "title": "已完成投资",
+      "value": 630.8,
+      "unit": "亿元",
+      "trend": 7.9,
+      "source": "演示数据，待接入"
+    }
+  ],
+  "districts": [
+    "越城区",
+    "柯桥区",
+    "上虞区",
+    "诸暨市",
+    "嵊州市",
+    "新昌县"
+  ],
+  "themes": [
+    {
+      "id": "overview",
+      "title": "城市概况",
+      "metrics": [
+        "area",
+        "population",
+        "gdp",
+        "registered"
+      ],
+      "chart": {
+        "type": "line",
+        "name": "常住人口走势",
+        "unit": "万人",
+        "labels": [
+          "2020",
+          "2021",
+          "2022",
+          "2023",
+          "2024",
+          "2025"
+        ],
+        "values": [
+          527.1,
+          528.2,
+          529.4,
+          530.5,
+          531.1,
+          535.3
+        ]
+      },
+      "rank": "population",
+      "counts": [
+        113.8,
+        110.5,
+        84.1,
+        122.7,
+        68.3,
+        35.9
+      ],
+      "layer": "population"
+    },
+    {
+      "id": "culture",
+      "title": "文旅资源",
+      "metrics": [
+        "spots",
+        "visitors",
+        "heritage",
+        "tourism"
+      ],
+      "chart": {
+        "type": "bar",
+        "name": "季度游客接待量",
+        "unit": "万人次",
+        "labels": [
+          "一季度",
+          "二季度",
+          "三季度",
+          "四季度"
+        ],
+        "values": [
+          1776.8,
+          2354.3,
+          2741.2,
+          2044.2
+        ]
+      },
+      "rank": "spots",
+      "counts": [
+        23,
+        18,
+        15,
+        17,
+        12,
+        11
+      ],
+      "layer": "scenic"
+    },
+    {
+      "id": "education",
+      "title": "教育资源",
+      "metrics": [
+        "schools",
+        "students",
+        "colleges",
+        "teachers"
+      ],
+      "chart": {
+        "type": "line",
+        "name": "在校学生规模",
+        "unit": "万人",
+        "labels": [
+          "2020",
+          "2021",
+          "2022",
+          "2023",
+          "2024",
+          "2025"
+        ],
+        "values": [
+          74.9,
+          76.3,
+          78.1,
+          81.5,
+          82.6,
+          84.6
+        ]
+      },
+      "rank": "schools",
+      "counts": [
+        240,
+        196,
+        145,
+        251,
+        139,
+        107
+      ],
+      "layer": "schools"
+    },
+    {
+      "id": "industry",
+      "title": "产业发展",
+      "metrics": [
+        "gdp",
+        "industry",
+        "services",
+        "parks"
+      ],
+      "chart": {
+        "type": "donut",
+        "name": "三次产业结构",
+        "unit": "%",
+        "labels": [
+          "第一产业",
+          "第二产业",
+          "第三产业"
+        ],
+        "values": [
+          3.4,
+          44.2,
+          52.4
+        ]
+      },
+      "rank": "parks",
+      "counts": [
+        10,
+        8,
+        6,
+        7,
+        4,
+        3
+      ],
+      "layer": "parks"
+    },
+    {
+      "id": "traffic",
+      "title": "交通网络",
+      "metrics": [
+        "roads",
+        "stops",
+        "transit",
+        "rail"
+      ],
+      "chart": {
+        "type": "bar",
+        "name": "公路里程变化",
+        "unit": "km",
+        "labels": [
+          "2020",
+          "2021",
+          "2022",
+          "2023",
+          "2024",
+          "2025"
+        ],
+        "values": [
+          10193,
+          10452,
+          10603,
+          10841,
+          11086,
+          11263
+        ]
+      },
+      "rank": "stops",
+      "counts": [
+        1322,
+        1201,
+        1051,
+        1533,
+        1016,
+        779
+      ],
+      "layer": "traffic"
+    },
+    {
+      "id": "projects",
+      "title": "重点项目",
+      "metrics": [
+        "projects",
+        "funds",
+        "investment",
+        "finished"
+      ],
+      "chart": {
+        "type": "donut",
+        "name": "项目建设进度",
+        "unit": "个",
+        "labels": [
+          "已竣工",
+          "在建",
+          "前期筹备"
+        ],
+        "values": [
+          97,
+          65,
+          20
+        ]
+      },
+      "rank": "projects",
+      "counts": [
+        40,
+        43,
+        29,
+        36,
+        19,
+        15
+      ],
+      "layer": "projects"
+    }
+  ],
+  "layers": [
+    {
+      "id": "scenic",
+      "name": "景区分布",
+      "color": "#ffcf81",
+      "visible": true
+    },
+    {
+      "id": "population",
+      "name": "人口热力",
+      "color": "#ff936d",
+      "visible": false
+    },
+    {
+      "id": "schools",
+      "name": "学校分布",
+      "color": "#7de0f4",
+      "visible": false
+    },
+    {
+      "id": "traffic",
+      "name": "交通线路",
+      "color": "#73b7ff",
+      "visible": false
+    },
+    {
+      "id": "projects",
+      "name": "重点项目",
+      "color": "#ddaeff",
+      "visible": false
+    },
+    {
+      "id": "parks",
+      "name": "产业园区",
+      "color": "#99ecb0",
+      "visible": false
+    },
+    {
+      "id": "heritage",
+      "name": "历史文化保护点",
+      "color": "#ffc6ab",
+      "visible": false
+    }
+  ],
+  "points": [
+    {
+      "layer": "projects",
+      "name": "镜湖公共空间提升",
+      "lon": 120.583,
+      "lat": 30.066,
+      "area": "越城区",
+      "description": "展示滨水步道与公共空间更新的效果。"
+    },
+    {
+      "layer": "projects",
+      "name": "运河慢行廊道",
+      "lon": 120.452,
+      "lat": 30.099,
+      "area": "柯桥区",
+      "description": "沿古运河串联步行和骑行空间。"
+    },
+    {
+      "layer": "projects",
+      "name": "曹娥江绿道工程",
+      "lon": 120.867,
+      "lat": 30.033,
+      "area": "上虞区",
+      "description": "展示沿江生态修复与慢行系统。"
+    },
+    {
+      "layer": "projects",
+      "name": "浣江水岸改造",
+      "lon": 120.236,
+      "lat": 29.712,
+      "area": "诸暨市",
+      "description": "展示滨河绿地和休憩节点。"
+    },
+    {
+      "layer": "projects",
+      "name": "剡溪文化驿站",
+      "lon": 120.808,
+      "lat": 29.58,
+      "area": "嵊州市",
+      "description": "展示沿溪文化展示空间。"
+    },
+    {
+      "layer": "projects",
+      "name": "新昌江生态廊道",
+      "lon": 120.91,
+      "lat": 29.518,
+      "area": "新昌县",
+      "description": "展示绿地连通与岸线整治。"
+    },
+    {
+      "layer": "parks",
+      "name": "集成电路产业园",
+      "lon": 120.68,
+      "lat": 30.11,
+      "area": "越城区",
+      "description": "集成电路制造与配套服务。"
+    },
+    {
+      "layer": "parks",
+      "name": "现代纺织产业园",
+      "lon": 120.555,
+      "lat": 30.173,
+      "area": "柯桥区",
+      "description": "纺织制造、面料研发与设计。"
+    },
+    {
+      "layer": "parks",
+      "name": "新材料产业园",
+      "lon": 120.9,
+      "lat": 30.135,
+      "area": "上虞区",
+      "description": "新材料研发与生产。"
+    },
+    {
+      "layer": "parks",
+      "name": "智能装备产业园",
+      "lon": 120.193,
+      "lat": 29.737,
+      "area": "诸暨市",
+      "description": "机械装备与精密制造。"
+    },
+    {
+      "layer": "parks",
+      "name": "智能厨电产业园",
+      "lon": 120.86,
+      "lat": 29.59,
+      "area": "嵊州市",
+      "description": "家居电器研发与制造。"
+    },
+    {
+      "layer": "parks",
+      "name": "精密制造产业园",
+      "lon": 120.827,
+      "lat": 29.538,
+      "area": "新昌县",
+      "description": "精密轴承与智能装备。"
+    }
+  ],
+  "stops": [
+    {
+      "id": "luxun",
+      "title": "鲁迅故里",
+      "scene": "hometown",
+      "subtitle": "从百草园到三味书屋",
+      "description": "鲁迅在周家新台门度过童年。沿石板街走过，河对岸的三味书屋是他少年时读书的地方。",
+      "visitors": 368.2,
+      "hours": "08:30–17:00",
+      "features": [
+        {
+          "id": "wall",
+          "title": "故里景墙",
+          "target": [
+            101,
+            5.5,
+            27
+          ],
+          "position": [
+            117.6,
+            2.8,
+            30.6
+          ],
+          "description": "黑白线刻把绍兴的台门、老街和鲁迅先生的形象连在了一起。",
+          "mesh": "故里景墙"
+        },
+        {
+          "id": "home",
+          "title": "周家新台门",
+          "marker": [-57.78,2.65,35.75],
+          "target": [
+            -58,
+            3.45,
+            35.8
+          ],
+          "position": [
+            -54.8,
+            2.8,
+            45.5
+          ],
+          "description": "这里是鲁迅的出生地。沿着宅院的进深方向，穿过厅堂便是后园。",
+          "mesh": "周家新台门"
+        },
+        {
+          "id": "study",
+          "title": "三味书屋",
+          "marker": [23.08,2.37,94.63],
+          "target": [
+            24.82,
+            3.24,
+            94
+          ],
+          "position": [
+            19.15,
+            3.2,
+            94.15
+          ],
+          "description": "书屋坐东朝西，鲁迅曾在这里跟随寿镜吾先生读书。",
+          "mesh": "三味书屋"
+        },
+        {
+          "id": "garden",
+          "title": "百草园",
+          "target": [
+            -57,
+            2.4,
+            -68
+          ],
+          "position": [
+            -57.18,
+            2.84,
+            -51.2
+          ],
+          "description": "菜畦、石井和短泥墙，构成了鲁迅笔下童年乐园的日常景致。",
+          "mesh": "百草园"
+        },
+        {
+          "id": "ancestor",
+          "title": "鲁迅祖居",
+          "target": [
+            71,
+            3.55,
+            36
+          ],
+          "position": [
+            69.6,
+            2.8,
+            46.5
+          ],
+          "description": "周家老台门是鲁迅的祖居。沿中轴分布的厅堂和厢房围合出多重天井。",
+          "mesh": "周家老台门"
+        }
+      ]
+    },
+    {
+      "id": "bazi",
+      "title": "八字桥",
+      "scene": "bridge",
+      "subtitle": "三河交汇，一桥连街",
+      "description": "石梁横跨稽山河，桥坡顺着水岸向不同方向展开。桥面连起街巷，桥下仍给行船留出通道。",
+      "visitors": 126.7,
+      "hours": "全天开放",
+      "features": [
+        {
+          "id": "bridge",
+          "title": "八字桥南堍",
+          "marker": [-3.12, 3.6, 8.1],
+          "target": [
+            0.3,
+            3.4,
+            0
+          ],
+          "position": [
+            -4.62,
+            2.8,
+            22.2
+          ],
+          "description": "从南侧拾级而上，桥坡依水岸转折，连接两侧不同朝向的街巷。",
+          "mesh": "主孔|南坡|辅桥|东北坡|石壁老藤"
+        },
+        {
+          "id": "beam",
+          "title": "石梁桥头",
+          "marker": [-0.87, 4.84, 1.53],
+          "target": [
+            5.7,
+            4.61,
+            -1.13
+          ],
+          "position": [
+            -4.71,
+            6.09,
+            -0.31
+          ],
+          "description": "过桥时可以近看石梁与栏板。桥下的石柱分担桥面传来的重量。",
+          "mesh": "七条石月梁|桥头垂藤"
+        },
+        {
+          "id": "lane",
+          "title": "八字桥直街",
+          "target": [
+            -6.6,
+            4.05,
+            0.1
+          ],
+          "position": [
+            -26.1,
+            2.8,
+            -0.42
+          ],
+          "description": "桥西的坡道接入老街，沿街可以看见挑檐、木窗和窄小的店面。",
+          "mesh": "西坡|八字桥直街"
+        },
+        {
+          "id": "quay",
+          "title": "东河沿",
+          "target": [
+            8.4,
+            2.52,
+            10.9
+          ],
+          "position": [
+            8.1,
+            2.8,
+            29.8
+          ],
+          "description": "临河民居沿水而建，石阶河埠把街巷和船只连在一起。",
+          "mesh": "东河沿|乌篷船|驳岸"
+        },
+        {
+          "id": "bank",
+          "title": "西河沿",
+          "target": [
+            -0.34,
+            3.64,
+            0.15
+          ],
+          "position": [
+            -5.3,
+            2.8,
+            -24
+          ],
+          "description": "西岸的民居与石桥隔水相望，屋檐下留出沿河慢行的空间。",
+          "mesh": "西河沿"
+        }
+      ]
+    }
+  ],
+  "guide": [
+    {
+      "question": "鲁迅故里看什么？",
+      "keywords": [
+        "鲁迅",
+        "故里",
+        "景墙",
+        "周家"
+      ],
+      "answer": "故里入口的景墙背后是周家台门。去看周家新台门，再去三味书屋，就能串起鲁迅的童年和求学生活。",
+      "scene": "hometown"
+    },
+    {
+      "question": "八字桥为什么叫八字桥？",
+      "keywords": [
+        "八字",
+        "石桥",
+        "古桥"
+      ],
+      "answer": "桥坡顺着两岸街道分向展开，形似一个“八”字。这里的桥也承担了连接多条街巷的作用。",
+      "scene": "bridge"
+    },
+    {
+      "question": "三味书屋在哪里？",
+      "keywords": [
+        "三味",
+        "书屋",
+        "寿镜吾"
+      ],
+      "answer": "三味书屋在鲁迅故居对面的寿家台门里。这里是鲁迅少年时就读的私塾。",
+      "scene": "study"
+    },
+    {
+      "question": "怎样走这条路线？",
+      "keywords": [
+        "行车",
+        "道路",
+        "路线",
+        "开车",
+        "游览",
+        "怎么走"
+      ],
+      "answer": "沿鲁迅中路向西，在中兴中路附近停靠。游览故里后转场到八字桥，沿河步行上桥。此路线仅用于三维展示。",
+      "scene": "road"
+    },
+    {
+      "question": "绍兴大学在哪里？",
+      "keywords": [
+        "绍兴大学",
+        "学校",
+        "校园",
+        "南山",
+        "教育"
+      ],
+      "answer": "南山校区位于越城区。打开学校图层，选中南山校区即可进入校园地图。",
+      "scene": null,
+      "theme": "education"
+    },
+    {
+      "question": "数据来自哪里？",
+      "keywords": [
+        "真实",
+        "来源",
+        "准确",
+        "统计",
+        "数据",
+        "测绘"
+      ],
+      "answer": "市域地图使用公开地理资料，建筑和街景含推定部分。面板统计用于演示，最终以官方发布为准。"
+    }
+  ]
+}

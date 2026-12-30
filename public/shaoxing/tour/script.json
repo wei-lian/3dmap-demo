@@ -1,0 +1,688 @@
+{
+  "title": "水城绍兴",
+  "subtitle": "三维城市漫游",
+  "loop": true,
+  "briefing": [
+    {
+      "theme": "overview",
+      "duration": 12,
+      "endPosition": [4, 164, 149],
+      "text": "全市常住人口{population}，地区生产总值{gdp}。"
+    },
+    {
+      "theme": "education",
+      "duration": 10,
+      "endPosition": [-19, 158, 154],
+      "text": "全市有各类学校{schools}，在校学生{students}。"
+    },
+    {
+      "theme": "industry",
+      "duration": 10,
+      "endPosition": [-33, 153, 160],
+      "text": "绍兴有{parks}产业园区，规上工业增加值为{industry}。"
+    },
+    {
+      "theme": "projects",
+      "duration": 9,
+      "endPosition": [-13, 158, 154],
+      "text": "全市{projects}重点项目中，已有{finished}竣工。"
+    },
+    {
+      "theme": "traffic",
+      "duration": 10,
+      "endPosition": [8, 166, 150],
+      "text": "全市公路里程达到{roads}，共有{transit}公交线路。"
+    },
+    {
+      "theme": "culture",
+      "duration": 11,
+      "endPosition": [26, 167, 152],
+      "text": "全市有{spots}A级景区，全年接待游客{visitors}。"
+    }
+  ],
+  "cityRoute": {
+    "label": "古城示意游线",
+    "transfer": [
+      [-1789, -21602], [-1789, -21560], [-1652, -21551], [-1641, -21551],
+      [-1630, -21770], [-1626, -22454], [-1360, -22451], [-1244, -22434],
+      [-1213, -22437], [-1203, -22438]
+    ]
+  },
+  "frames": {
+    "city": {
+      "unit": "km",
+      "origin": [
+        120.6,
+        29.8
+      ]
+    },
+    "street": {
+      "unit": "m",
+      "origin": [
+        -1641,
+        -21551
+      ],
+      "roads": [
+        "鲁迅中路",
+        "中兴中路"
+      ],
+      "links": [
+        [
+          -1652,
+          -21551,
+          -1360,
+          -21540
+        ],
+        [
+          -1649,
+          -21394,
+          -1630,
+          -21770
+        ]
+      ],
+      "luxunOffset": [
+        -164,
+        0,
+        -51
+      ]
+    },
+    "luxun": {
+      "unit": "m",
+      "model": "luxun"
+    },
+    "bazi": {
+      "unit": "m",
+      "model": "bazi"
+    }
+  },
+  "playlist": [
+    {
+      "id": "sky",
+      "layers": ["scenic"],
+      "name": "市域航拍",
+      "cameraType": "aerial",
+      "frame": "city",
+      "position": [
+        26,
+        167,
+        152
+      ],
+      "target": [
+        -2,
+        0,
+        13
+      ],
+      "endPosition": [
+        -3,
+        161,
+        151
+      ],
+      "endTarget": [
+        -2,
+        0,
+        13
+      ],
+      "fov": 38,
+      "duration": 11,
+      "speed": 0,
+      "hold": 0,
+      "dataPanel": "overview",
+      "highlight": [
+        "越城区"
+      ],
+      "transition": "crossfade",
+      "music": "water",
+      "narration": [
+        {
+          "at": 0,
+          "text": "在浙江东北部，河网穿过平原，群山环抱村镇。",
+          "subtitle": "在浙江东北部，河网穿过平原，群山环抱村镇。"
+        },
+        {
+          "at": 5.5,
+          "text": "这里是绍兴。今天，我们从高空走进古城。",
+          "subtitle": "这里是绍兴。今天，我们从高空走进古城。"
+        }
+      ]
+    },
+    {
+      "id": "downtown",
+      "layers": ["scenic"],
+      "name": "越城俯瞰",
+      "cameraType": "aerial",
+      "frame": "city",
+      "position": [
+        -3,
+        161,
+        151
+      ],
+      "target": [
+        -2,
+        0,
+        13
+      ],
+      "endPosition": [
+        -1.05,
+        0.345,
+        -21.36
+      ],
+      "endTarget": [
+        -1.596,
+        0.007,
+        -21.551
+      ],
+      "fov": 38,
+      "duration": 8,
+      "speed": 0,
+      "hold": 1,
+      "dataPanel": "traffic",
+      "highlight": [
+        "越城区",
+        "luxun",
+        "bazi"
+      ],
+      "transition": "zoom",
+      "music": "water",
+      "narration": [
+        {
+          "at": 0,
+          "text": "向北飞越会稽山，镜头来到越城。",
+          "subtitle": "向北飞越会稽山，镜头来到越城。"
+        },
+        {
+          "at": 4,
+          "text": "道路与河道交织，勾勒出古城的街巷。",
+          "subtitle": "道路与河道交织，勾勒出古城的街巷。"
+        }
+      ]
+    },
+    {
+      "id": "descent",
+      "name": "落向鲁迅中路",
+      "cameraType": "aerial",
+      "frame": "street",
+      "position": [
+        227,
+        110,
+        64
+      ],
+      "target": [
+        45,
+        1,
+        0
+      ],
+      "endPosition": [
+        181,
+        2.47,
+        5.45
+      ],
+      "endTarget": [
+        155,
+        2.63,
+        4.47
+      ],
+      "fov": 67,
+      "duration": 7,
+      "speed": 0,
+      "hold": 0,
+      "dataPanel": "traffic",
+      "highlight": [
+        "luxun"
+      ],
+      "transition": "dive",
+      "music": "water",
+      "narration": [
+        {
+          "at": 0,
+          "text": "前方是鲁迅中路。让我们降到街面，换个角度看绍兴。",
+          "subtitle": "前方是鲁迅中路。让我们降到街面，换个角度看绍兴。"
+        }
+      ]
+    },
+    {
+      "id": "road",
+      "name": "鲁迅中路行车",
+      "cameraType": "drive",
+      "frame": "street",
+      "position": [
+        181,
+        2.47,
+        5.45
+      ],
+      "target": [
+        155,
+        2.63,
+        4.47
+      ],
+      "endPosition": [
+        5.67,
+        2.47,
+        -52
+      ],
+      "endTarget": [
+        -65,
+        4.9,
+        -17
+      ],
+      "fov": 67,
+      "duration": 26,
+      "speed": 11.4,
+      "hold": 2.8,
+      "dataPanel": "traffic",
+      "highlight": [
+        "luxun"
+      ],
+      "transition": "match",
+      "music": "water",
+      "narration": [
+        {
+          "at": 0,
+          "text": "沿鲁迅中路向西，街边的树影从车窗两侧掠过。",
+          "subtitle": "沿鲁迅中路向西，街边的树影从车窗两侧掠过。"
+        },
+        {
+          "at": 7.8,
+          "text": "路口前方就是古城步行街。车辆会在中兴中路右转。",
+          "subtitle": "路口前方就是古城步行街。车辆会在中兴中路右转。"
+        },
+        {
+          "at": 16.6,
+          "text": "转上中兴中路，左手边就是鲁迅故里的入口。",
+          "subtitle": "转上中兴中路，左手边就是鲁迅故里的入口。"
+        },
+        {
+          "at": 24.3,
+          "text": "车停稳后，我们步行进入故里。",
+          "subtitle": "车停稳后，我们步行进入故里。"
+        }
+      ],
+      "corner": [
+        2.1,
+        -0.72
+      ],
+      "turnRadius": 8,
+      "turnSpeed": 3.8,
+      "braking": 2.4,
+      "stop": "中兴中路 · 故里东侧",
+      "destination": "luxun"
+    },
+    {
+      "id": "hometown",
+      "fact": "visitors",
+      "name": "鲁迅故里",
+      "cameraType": "walk",
+      "frame": "luxun",
+      "position": [
+        131,
+        2.803,
+        30.6
+      ],
+      "target": [
+        101,
+        4.2,
+        27.82
+      ],
+      "endPosition": [
+        116.9,
+        2.803,
+        30.6
+      ],
+      "endTarget": [
+        101,
+        4.55,
+        27.8
+      ],
+      "fov": 61,
+      "duration": 11.5,
+      "speed": 1.35,
+      "hold": 2.5,
+      "dataPanel": "culture",
+      "highlight": [
+        "luxun",
+        "wall"
+      ],
+      "transition": "crossfade",
+      "music": "water",
+      "narration": [
+        {
+          "at": 0,
+          "text": "眼前这幅黑白景墙，画着鲁迅和他熟悉的老街。",
+          "subtitle": "眼前这幅黑白景墙，画着鲁迅和他熟悉的老街。"
+        },
+        {
+          "at": 6.4,
+          "text": "沿着石板路往里走，就是周家台门。",
+          "subtitle": "沿着石板路往里走，就是周家台门。"
+        }
+      ],
+      "checkIn": "luxun"
+    },
+    {
+      "id": "residence",
+      "fact": "周家新台门 · 西轴六进",
+      "name": "周家新台门",
+      "cameraType": "detail",
+      "frame": "luxun",
+      "position": [
+        -51,
+        3.3,
+        45.2
+      ],
+      "target": [
+        -58,
+        3.8,
+        35.4
+      ],
+      "endPosition": [
+        -57.4,
+        2.84,
+        44.6
+      ],
+      "endTarget": [
+        -58,
+        3.2,
+        35.4
+      ],
+      "fov": 53,
+      "duration": 8,
+      "speed": 0,
+      "hold": 1.5,
+      "dataPanel": "culture",
+      "highlight": [
+        "luxun",
+        "home"
+      ],
+      "transition": "crossfade",
+      "music": "water",
+      "narration": [
+        {
+          "at": 0,
+          "text": "鲁迅出生在周家新台门。宅院后面，便是他笔下的百草园。",
+          "subtitle": "鲁迅出生在周家新台门。宅院后面，便是他笔下的百草园。"
+        }
+      ]
+    },
+    {
+      "id": "study",
+      "interior": true,
+      "fact": "寿家台门 · 坐东朝西",
+      "name": "三味书屋",
+      "cameraType": "detail",
+      "frame": "luxun",
+      "position": [
+        14.7,
+        3.05,
+        95.36
+      ],
+      "target": [
+        24.63,
+        3.26,
+        94
+      ],
+      "endPosition": [
+        19.6,
+        3.22,
+        93.95
+      ],
+      "endTarget": [
+        24.84,
+        3.29,
+        94
+      ],
+      "fov": 54,
+      "duration": 8,
+      "speed": 0,
+      "hold": 1.5,
+      "dataPanel": "education",
+      "highlight": [
+        "luxun",
+        "study"
+      ],
+      "transition": "crossfade",
+      "music": "water",
+      "narration": [
+        {
+          "at": 0,
+          "text": "隔河相望的三味书屋，是少年鲁迅跟随寿镜吾先生读书的地方。",
+          "subtitle": "隔河相望的三味书屋，是少年鲁迅跟随寿镜吾先生读书的地方。"
+        }
+      ]
+    },
+    {
+      "id": "canal",
+      "fact": "三河交汇 · 四道桥坡",
+      "name": "三河交汇",
+      "cameraType": "aerial",
+      "frame": "bazi",
+      "position": [
+        29,
+        50,
+        36
+      ],
+      "target": [
+        0,
+        1,
+        2
+      ],
+      "endPosition": [
+        -6,
+        19,
+        31
+      ],
+      "endTarget": [
+        0,
+        2.6,
+        2
+      ],
+      "fov": 51,
+      "duration": 7.5,
+      "speed": 0,
+      "hold": 0.5,
+      "dataPanel": "culture",
+      "highlight": [
+        "bazi"
+      ],
+      "transition": "crossfade",
+      "music": "water",
+      "narration": [
+        {
+          "at": 0,
+          "text": "三河交汇处就是八字桥。俯瞰桥坡，像一个展开的八字。",
+          "subtitle": "三河交汇处就是八字桥。俯瞰桥坡，像一个展开的八字。"
+        }
+      ]
+    },
+    {
+      "id": "bridge",
+      "fact": "visitors",
+      "name": "八字桥",
+      "cameraType": "walk",
+      "frame": "bazi",
+      "position": [
+        -4.62,
+        2.803,
+        25
+      ],
+      "target": [
+        -0.1,
+        3.65,
+        0
+      ],
+      "endPosition": [
+        -4.62,
+        6.09,
+        -0.22
+      ],
+      "endTarget": [
+        6.05,
+        4.9,
+        -1.13
+      ],
+      "fov": 64,
+      "duration": 18.5,
+      "speed": 1.42,
+      "hold": 2.3,
+      "dataPanel": "culture",
+      "highlight": [
+        "bazi",
+        "bridge"
+      ],
+      "transition": "crossfade",
+      "music": "water",
+      "narration": [
+        {
+          "at": 0,
+          "text": "水面上，乌篷船从白墙黛瓦旁经过。",
+          "subtitle": "水面上，乌篷船从白墙黛瓦旁经过。"
+        },
+        {
+          "at": 6,
+          "text": "沿着石阶走上桥面。这里的桥坡，顺着街巷向两岸展开。",
+          "subtitle": "沿着石阶走上桥面。这里的桥坡，顺着街巷向两岸展开。"
+        },
+        {
+          "at": 14,
+          "text": "站到桥头，透过两边的石栏，能望见临水人家。",
+          "highlight": ["bazi","beam"],
+          "subtitle": "站到桥头，透过两边的石栏，能望见临水人家。"
+        }
+      ],
+      "ground": true,
+      "checkIn": "bazi"
+    },
+    {
+      "id": "stone",
+      "fact": "主孔净跨 4.5 米 · 净高 4 米",
+      "name": "石梁与河埠",
+      "cameraType": "detail",
+      "frame": "bazi",
+      "position": [
+        -0.84,
+        3.04,
+        16.7
+      ],
+      "target": [
+        0,
+        2.2,
+        0
+      ],
+      "endPosition": [
+        2.03,
+        1.56,
+        12.34
+      ],
+      "endTarget": [
+        -0.36,
+        2.14,
+        -0.58
+      ],
+      "fov": 56,
+      "duration": 7.5,
+      "speed": 0,
+      "hold": 1.5,
+      "dataPanel": "culture",
+      "highlight": [
+        "bazi",
+        "beam"
+      ],
+      "transition": "crossfade",
+      "music": "water",
+      "narration": [
+        {
+          "at": 0,
+          "text": "石柱托起桥面的石梁。人在桥上走，船从桥下过。",
+          "subtitle": "石柱托起桥面的石梁。人在桥上走，船从桥下过。"
+        }
+      ]
+    },
+    {
+      "id": "heritage",
+      "layers": ["scenic"],
+      "name": "水乡文脉",
+      "cameraType": "data",
+      "frame": "city",
+      "position": [
+        -0.34,
+        2.1,
+        -19.47
+      ],
+      "target": [
+        -1.5,
+        0,
+        -22.04
+      ],
+      "endPosition": [
+        2.8,
+        10.4,
+        -11.1
+      ],
+      "endTarget": [
+        -1.5,
+        0,
+        -22
+      ],
+      "fov": 43,
+      "duration": 9,
+      "speed": 0,
+      "hold": 1,
+      "dataPanel": "culture",
+      "highlight": [
+        "luxun",
+        "bazi"
+      ],
+      "transition": "crossfade",
+      "music": "water",
+      "narration": [
+        {
+          "at": 0,
+          "text": "把视线拉远，故居、书屋、老桥和河岸，串起一条古城游线。",
+          "subtitle": "把视线拉远，故居、书屋、老桥和河岸，串起一条古城游线。"
+        }
+      ]
+    },
+    {
+      "id": "return",
+      "layers": ["scenic"],
+      "name": "回望绍兴",
+      "cameraType": "aerial",
+      "frame": "city",
+      "position": [
+        3.3,
+        10.2,
+        -10.21
+      ],
+      "target": [
+        -1.5,
+        0,
+        -22
+      ],
+      "endPosition": [
+        26,
+        167,
+        152
+      ],
+      "endTarget": [
+        -2,
+        0,
+        13
+      ],
+      "fov": 38,
+      "duration": 10,
+      "speed": 0,
+      "hold": 2,
+      "dataPanel": "overview",
+      "highlight": [
+        "越城区"
+      ],
+      "transition": "zoom",
+      "music": "water",
+      "narration": [
+        {
+          "at": 0,
+          "text": "从一条街到一座城，水与路相伴，连接着绍兴的过去和今天。",
+          "subtitle": "从一条街到一座城，水与路相伴，连接着绍兴的过去和今天。"
+        }
+      ]
+    }
+  ]
+}

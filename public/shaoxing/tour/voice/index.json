@@ -1,0 +1,517 @@
+{
+  "sky-0": {
+    "file": "sky-0.wav",
+    "text": "在浙江东北部，河网穿过平原，群山环抱村镇。",
+    "duration": 5.289
+  },
+  "sky-1": {
+    "file": "sky-1.wav",
+    "text": "这里是绍兴。今天，我们从高空走进古城。",
+    "duration": 4.857
+  },
+  "downtown-0": {
+    "file": "downtown-0.wav",
+    "text": "向北飞越会稽山，镜头来到越城。",
+    "duration": 3.875
+  },
+  "downtown-1": {
+    "file": "downtown-1.wav",
+    "text": "道路与河道交织，勾勒出古城的街巷。",
+    "duration": 4.548
+  },
+  "descent-0": {
+    "file": "descent-0.wav",
+    "text": "前方是鲁迅中路。让我们降到街面，换个角度看绍兴。",
+    "duration": 6.387
+  },
+  "road-0": {
+    "file": "road-0.wav",
+    "text": "沿鲁迅中路向西，街边的树影从车窗两侧掠过。",
+    "duration": 5.982
+  },
+  "road-1": {
+    "file": "road-1.wav",
+    "text": "路口前方就是古城步行街。车辆会在中兴中路右转。",
+    "duration": 6.957
+  },
+  "road-2": {
+    "file": "road-2.wav",
+    "text": "转上中兴中路，左手边就是鲁迅故里的入口。",
+    "duration": 5.238
+  },
+  "road-3": {
+    "file": "road-3.wav",
+    "text": "车停稳后，我们步行进入故里。",
+    "duration": 3.763
+  },
+  "hometown-0": {
+    "file": "hometown-0.wav",
+    "text": "眼前这幅黑白景墙，画着鲁迅和他熟悉的老街。",
+    "duration": 5.833
+  },
+  "hometown-1": {
+    "file": "hometown-1.wav",
+    "text": "沿着石板路往里走，就是周家台门。",
+    "duration": 4.483
+  },
+  "residence-0": {
+    "file": "residence-0.wav",
+    "text": "鲁迅出生在周家新台门。宅院后面，便是他笔下的百草园。",
+    "duration": 7.787
+  },
+  "study-0": {
+    "file": "study-0.wav",
+    "text": "隔河相望的三味书屋，是少年鲁迅跟随寿镜吾先生读书的地方。",
+    "duration": 7.137
+  },
+  "canal-0": {
+    "file": "canal-0.wav",
+    "text": "三河交汇处就是八字桥。俯瞰桥坡，像一个展开的八字。",
+    "duration": 7.497
+  },
+  "bridge-0": {
+    "file": "bridge-0.wav",
+    "text": "水面上，乌篷船从白墙黛瓦旁经过。",
+    "duration": 4.828
+  },
+  "bridge-1": {
+    "file": "bridge-1.wav",
+    "text": "沿着石阶走上桥面。这里的桥坡，顺着街巷向两岸展开。",
+    "duration": 7.472
+  },
+  "bridge-2": {
+    "file": "bridge-2.wav",
+    "text": "站到桥头，透过两边的石栏，能望见临水人家。",
+    "duration": 5.533
+  },
+  "stone-0": {
+    "file": "stone-0.wav",
+    "text": "石柱托起桥面的石梁。人在桥上走，船从桥下过。",
+    "duration": 7.147
+  },
+  "heritage-0": {
+    "file": "heritage-0.wav",
+    "text": "把视线拉远，故居、书屋、老桥和河岸，串起一条古城游线。",
+    "duration": 7.457
+  },
+  "return-0": {
+    "file": "return-0.wav",
+    "text": "从一条街到一座城，水与路相伴，连接着绍兴的过去和今天。",
+    "duration": 7.167
+  },
+  "guide-0": {
+    "file": "guide-0.wav",
+    "text": "故里入口的景墙背后是周家台门。去看周家新台门，再去三味书屋，就能串起鲁迅的童年和求学生活。",
+    "duration": 12.295
+  },
+  "guide-1": {
+    "file": "guide-1.wav",
+    "text": "桥坡顺着两岸街道分向展开，形似一个“八”字。这里的桥也承担了连接多条街巷的作用。",
+    "duration": 10.191
+  },
+  "guide-2": {
+    "file": "guide-2.wav",
+    "text": "三味书屋在鲁迅故居对面的寿家台门里。这里是鲁迅少年时就读的私塾。",
+    "duration": 8.622
+  },
+  "guide-3": {
+    "file": "guide-3.wav",
+    "text": "沿鲁迅中路向西，在中兴中路附近停靠。游览故里后转场到八字桥，沿河步行上桥。此路线仅用于三维展示。",
+    "duration": 14.015
+  },
+  "guide-4": {
+    "file": "guide-4.wav",
+    "text": "南山校区位于越城区。打开学校图层，选中南山校区即可进入校园地图。",
+    "duration": 9.386
+  },
+  "guide-5": {
+    "file": "guide-5.wav",
+    "text": "市域地图使用公开地理资料，建筑和街景含推定部分。面板统计用于演示，最终以官方发布为准。",
+    "duration": 11.54
+  },
+  "site-luxun": {
+    "file": "site-luxun.wav",
+    "text": "鲁迅在周家新台门度过童年。沿石板街走过，河对岸的三味书屋是他少年时读书的地方。",
+    "duration": 10.626
+  },
+  "luxun-wall": {
+    "file": "luxun-wall.wav",
+    "text": "黑白线刻把绍兴的台门、老街和鲁迅先生的形象连在了一起。",
+    "duration": 7.167
+  },
+  "luxun-home": {
+    "file": "luxun-home.wav",
+    "text": "这里是鲁迅的出生地。沿着宅院的进深方向，穿过厅堂便是后园。",
+    "duration": 8.132
+  },
+  "luxun-study": {
+    "file": "luxun-study.wav",
+    "text": "书屋坐东朝西，鲁迅曾在这里跟随寿镜吾先生读书。",
+    "duration": 6.337
+  },
+  "luxun-garden": {
+    "file": "luxun-garden.wav",
+    "text": "菜畦、石井和短泥墙，构成了鲁迅笔下童年乐园的日常景致。",
+    "duration": 7.202
+  },
+  "luxun-ancestor": {
+    "file": "luxun-ancestor.wav",
+    "text": "周家老台门是鲁迅的祖居。沿中轴分布的厅堂和厢房围合出多重天井。",
+    "duration": 8.686
+  },
+  "site-bazi": {
+    "file": "site-bazi.wav",
+    "text": "石梁横跨稽山河，桥坡顺着水岸向不同方向展开。桥面连起街巷，桥下仍给行船留出通道。",
+    "duration": 11.54
+  },
+  "bazi-bridge": {
+    "file": "bazi-bridge.wav",
+    "text": "从南侧拾级而上，桥坡依水岸转折，连接两侧不同朝向的街巷。",
+    "duration": 7.737
+  },
+  "bazi-beam": {
+    "file": "bazi-beam.wav",
+    "text": "过桥时可以近看石梁与栏板。桥下的石柱分担桥面传来的重量。",
+    "duration": 8.077
+  },
+  "bazi-lane": {
+    "file": "bazi-lane.wav",
+    "text": "桥西的坡道接入老街，沿街可以看见挑檐、木窗和窄小的店面。",
+    "duration": 7.337
+  },
+  "bazi-quay": {
+    "file": "bazi-quay.wav",
+    "text": "临河民居沿水而建，石阶河埠把街巷和船只连在一起。",
+    "duration": 6.497
+  },
+  "bazi-bank": {
+    "file": "bazi-bank.wav",
+    "text": "西岸的民居与石桥隔水相望，屋檐下留出沿河慢行的空间。",
+    "duration": 6.787
+  },
+  "metric-area": {
+    "file": "metric-area.wav",
+    "text": "2025年全市市域面积为8274.79km²。演示数据，待接入。",
+    "duration": 9.913
+  },
+  "metric-population": {
+    "file": "metric-population.wav",
+    "text": "2025年全市常住人口为535.3万人。演示数据，待接入。",
+    "duration": 8.577
+  },
+  "metric-registered": {
+    "file": "metric-registered.wav",
+    "text": "2025年全市户籍人口为448.6万人。演示数据，待接入。",
+    "duration": 8.432
+  },
+  "metric-gdp": {
+    "file": "metric-gdp.wav",
+    "text": "2025年全市地区生产总值为8369.2亿元。演示数据，待接入。",
+    "duration": 9.491
+  },
+  "metric-spots": {
+    "file": "metric-spots.wav",
+    "text": "2025年全市A级景区为96家。演示数据，待接入。",
+    "duration": 7.341
+  },
+  "metric-visitors": {
+    "file": "metric-visitors.wav",
+    "text": "2025年全市游客接待量为8916.5万人次。演示数据，待接入。",
+    "duration": 9.201
+  },
+  "metric-heritage": {
+    "file": "metric-heritage.wav",
+    "text": "2025年全市历史文化保护点为329处。演示数据，待接入。",
+    "duration": 8.626
+  },
+  "metric-tourism": {
+    "file": "metric-tourism.wav",
+    "text": "2025年全市旅游收入为982.6亿元。演示数据，待接入。",
+    "duration": 8.296
+  },
+  "metric-schools": {
+    "file": "metric-schools.wav",
+    "text": "2025年全市各类学校为1078所。演示数据，待接入。",
+    "duration": 8.162
+  },
+  "metric-students": {
+    "file": "metric-students.wav",
+    "text": "2025年全市在校学生为84.6万人。演示数据，待接入。",
+    "duration": 8.042
+  },
+  "metric-colleges": {
+    "file": "metric-colleges.wav",
+    "text": "2025年全市高等院校为12所。演示数据，待接入。",
+    "duration": 7.267
+  },
+  "metric-teachers": {
+    "file": "metric-teachers.wav",
+    "text": "2025年全市专任教师为6.83万人。演示数据，待接入。",
+    "duration": 7.852
+  },
+  "metric-parks": {
+    "file": "metric-parks.wav",
+    "text": "2025年全市产业园区为38个。演示数据，待接入。",
+    "duration": 7.442
+  },
+  "metric-industry": {
+    "file": "metric-industry.wav",
+    "text": "2025年全市规上工业增加值为2416.8亿元。演示数据，待接入。",
+    "duration": 9.511
+  },
+  "metric-services": {
+    "file": "metric-services.wav",
+    "text": "2025年全市服务业增加值为4385.5亿元。演示数据，待接入。",
+    "duration": 9.311
+  },
+  "metric-roads": {
+    "file": "metric-roads.wav",
+    "text": "2025年全市公路里程为11263km。演示数据，待接入。",
+    "duration": 8.901
+  },
+  "metric-stops": {
+    "file": "metric-stops.wav",
+    "text": "2025年全市公交站点为6902个。演示数据，待接入。",
+    "duration": 8.102
+  },
+  "metric-transit": {
+    "file": "metric-transit.wav",
+    "text": "2025年全市公交线路为486条。演示数据，待接入。",
+    "duration": 7.847
+  },
+  "metric-rail": {
+    "file": "metric-rail.wav",
+    "text": "2025年全市轨道交通里程为68.4km。演示数据，待接入。",
+    "duration": 8.586
+  },
+  "metric-projects": {
+    "file": "metric-projects.wav",
+    "text": "2025年全市重点项目为182个。演示数据，待接入。",
+    "duration": 7.727
+  },
+  "metric-funds": {
+    "file": "metric-funds.wav",
+    "text": "2025年全市年度计划投资为715.2亿元。演示数据，待接入。",
+    "duration": 8.751
+  },
+  "metric-finished": {
+    "file": "metric-finished.wav",
+    "text": "2025年全市竣工项目为97个。演示数据，待接入。",
+    "duration": 7.347
+  },
+  "metric-investment": {
+    "file": "metric-investment.wav",
+    "text": "2025年全市已完成投资为630.8亿元。演示数据，待接入。",
+    "duration": 8.442
+  },
+  "district-overview-0": {
+    "file": "district-overview-0.wav",
+    "text": "2025年演示数据显示，越城区常住人口为113.8万人，位列全市第2。",
+    "duration": 9.296
+  },
+  "district-overview-1": {
+    "file": "district-overview-1.wav",
+    "text": "2025年演示数据显示，柯桥区常住人口为110.5万人，位列全市第3。",
+    "duration": 9.071
+  },
+  "district-overview-2": {
+    "file": "district-overview-2.wav",
+    "text": "2025年演示数据显示，上虞区常住人口为84.1万人，位列全市第4。",
+    "duration": 8.881
+  },
+  "district-overview-3": {
+    "file": "district-overview-3.wav",
+    "text": "2025年演示数据显示，诸暨市常住人口为122.7万人，位列全市第1。",
+    "duration": 9.191
+  },
+  "district-overview-4": {
+    "file": "district-overview-4.wav",
+    "text": "2025年演示数据显示，嵊州市常住人口为68.3万人，位列全市第5。",
+    "duration": 8.936
+  },
+  "district-overview-5": {
+    "file": "district-overview-5.wav",
+    "text": "2025年演示数据显示，新昌县常住人口为35.9万人，位列全市第6。",
+    "duration": 9.026
+  },
+  "district-culture-0": {
+    "file": "district-culture-0.wav",
+    "text": "2025年演示数据显示，越城区A级景区为23家，位列全市第1。",
+    "duration": 8.24
+  },
+  "district-culture-1": {
+    "file": "district-culture-1.wav",
+    "text": "2025年演示数据显示，柯桥区A级景区为18家，位列全市第2。",
+    "duration": 8.07
+  },
+  "district-culture-2": {
+    "file": "district-culture-2.wav",
+    "text": "2025年演示数据显示，上虞区A级景区为15家，位列全市第4。",
+    "duration": 8.08
+  },
+  "district-culture-3": {
+    "file": "district-culture-3.wav",
+    "text": "2025年演示数据显示，诸暨市A级景区为17家，位列全市第3。",
+    "duration": 8.011
+  },
+  "district-culture-4": {
+    "file": "district-culture-4.wav",
+    "text": "2025年演示数据显示，嵊州市A级景区为12家，位列全市第5。",
+    "duration": 8.041
+  },
+  "district-culture-5": {
+    "file": "district-culture-5.wav",
+    "text": "2025年演示数据显示，新昌县A级景区为11家，位列全市第6。",
+    "duration": 8.136
+  },
+  "district-education-0": {
+    "file": "district-education-0.wav",
+    "text": "2025年演示数据显示，越城区各类学校为240所，位列全市第2。",
+    "duration": 8.406
+  },
+  "district-education-1": {
+    "file": "district-education-1.wav",
+    "text": "2025年演示数据显示，柯桥区各类学校为196所，位列全市第3。",
+    "duration": 8.686
+  },
+  "district-education-2": {
+    "file": "district-education-2.wav",
+    "text": "2025年演示数据显示，上虞区各类学校为145所，位列全市第4。",
+    "duration": 8.601
+  },
+  "district-education-3": {
+    "file": "district-education-3.wav",
+    "text": "2025年演示数据显示，诸暨市各类学校为251所，位列全市第1。",
+    "duration": 8.431
+  },
+  "district-education-4": {
+    "file": "district-education-4.wav",
+    "text": "2025年演示数据显示，嵊州市各类学校为139所，位列全市第5。",
+    "duration": 8.661
+  },
+  "district-education-5": {
+    "file": "district-education-5.wav",
+    "text": "2025年演示数据显示，新昌县各类学校为107所，位列全市第6。",
+    "duration": 8.531
+  },
+  "district-industry-0": {
+    "file": "district-industry-0.wav",
+    "text": "2025年演示数据显示，越城区产业园区为10个，位列全市第1。",
+    "duration": 7.832
+  },
+  "district-industry-1": {
+    "file": "district-industry-1.wav",
+    "text": "2025年演示数据显示，柯桥区产业园区为8个，位列全市第2。",
+    "duration": 7.807
+  },
+  "district-industry-2": {
+    "file": "district-industry-2.wav",
+    "text": "2025年演示数据显示，上虞区产业园区为6个，位列全市第4。",
+    "duration": 7.832
+  },
+  "district-industry-3": {
+    "file": "district-industry-3.wav",
+    "text": "2025年演示数据显示，诸暨市产业园区为7个，位列全市第3。",
+    "duration": 7.767
+  },
+  "district-industry-4": {
+    "file": "district-industry-4.wav",
+    "text": "2025年演示数据显示，嵊州市产业园区为4个，位列全市第5。",
+    "duration": 7.822
+  },
+  "district-industry-5": {
+    "file": "district-industry-5.wav",
+    "text": "2025年演示数据显示，新昌县产业园区为3个，位列全市第6。",
+    "duration": 7.977
+  },
+  "district-traffic-0": {
+    "file": "district-traffic-0.wav",
+    "text": "2025年演示数据显示，越城区公交站点为1322个，位列全市第2。",
+    "duration": 9.036
+  },
+  "district-traffic-1": {
+    "file": "district-traffic-1.wav",
+    "text": "2025年演示数据显示，柯桥区公交站点为1201个，位列全市第3。",
+    "duration": 8.876
+  },
+  "district-traffic-2": {
+    "file": "district-traffic-2.wav",
+    "text": "2025年演示数据显示，上虞区公交站点为1051个，位列全市第4。",
+    "duration": 8.781
+  },
+  "district-traffic-3": {
+    "file": "district-traffic-3.wav",
+    "text": "2025年演示数据显示，诸暨市公交站点为1533个，位列全市第1。",
+    "duration": 8.966
+  },
+  "district-traffic-4": {
+    "file": "district-traffic-4.wav",
+    "text": "2025年演示数据显示，嵊州市公交站点为1016个，位列全市第5。",
+    "duration": 8.801
+  },
+  "district-traffic-5": {
+    "file": "district-traffic-5.wav",
+    "text": "2025年演示数据显示，新昌县公交站点为779个，位列全市第6。",
+    "duration": 8.721
+  },
+  "district-projects-0": {
+    "file": "district-projects-0.wav",
+    "text": "2025年演示数据显示，越城区重点项目为40个，位列全市第2。",
+    "duration": 7.967
+  },
+  "district-projects-1": {
+    "file": "district-projects-1.wav",
+    "text": "2025年演示数据显示，柯桥区重点项目为43个，位列全市第1。",
+    "duration": 8.281
+  },
+  "district-projects-2": {
+    "file": "district-projects-2.wav",
+    "text": "2025年演示数据显示，上虞区重点项目为29个，位列全市第4。",
+    "duration": 8.237
+  },
+  "district-projects-3": {
+    "file": "district-projects-3.wav",
+    "text": "2025年演示数据显示，诸暨市重点项目为36个，位列全市第3。",
+    "duration": 8.171
+  },
+  "district-projects-4": {
+    "file": "district-projects-4.wav",
+    "text": "2025年演示数据显示，嵊州市重点项目为19个，位列全市第5。",
+    "duration": 8.041
+  },
+  "district-projects-5": {
+    "file": "district-projects-5.wav",
+    "text": "2025年演示数据显示，新昌县重点项目为15个，位列全市第6。",
+    "duration": 8.117
+  },
+  "report-overview-0": {
+    "file": "report-overview-0.wav",
+    "text": "以下为2025年演示数据。全市常住人口535.3万人，地区生产总值8369.2亿元。",
+    "duration": 11.113
+  },
+  "report-education-0": {
+    "file": "report-education-0.wav",
+    "text": "全市有各类学校1078所，在校学生84.6万人。",
+    "duration": 6.982
+  },
+  "report-industry-0": {
+    "file": "report-industry-0.wav",
+    "text": "绍兴有38个产业园区，规上工业增加值为2416.8亿元。",
+    "duration": 8.137
+  },
+  "report-projects-0": {
+    "file": "report-projects-0.wav",
+    "text": "全市182个重点项目中，已有97个竣工。",
+    "duration": 5.812
+  },
+  "report-traffic-0": {
+    "file": "report-traffic-0.wav",
+    "text": "全市公路里程达到11263公里，共有486条公交线路。",
+    "duration": 7.951
+  },
+  "report-culture-0": {
+    "file": "report-culture-0.wav",
+    "text": "全市有96家A级景区，全年接待游客8916.5万人次。",
+    "duration": 7.788
+  }
+}
