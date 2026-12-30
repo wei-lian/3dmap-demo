@@ -856,7 +856,12 @@ async function addCity() {
   scene = new T.Scene()
   scene.background = new T.Color(0xeaf3ed)
   scene.fog = new T.Fog(0xeaf3ed, 12500, 26000)
-  camera = new T.PerspectiveCamera(38, 1, .1, 18000)
+  // The city scene spans more than ten kilometres. A near plane of 0.1 makes
+  // the depth buffer lose precision at the overview distance, so terrain,
+  // road shoulders and the dense building layer can shimmer as OrbitControls
+  // rotates. Keep a small first-person safety margin while reserving depth
+  // precision for the actual city scale.
+  camera = new T.PerspectiveCamera(38, 1, 5, 26000)
   // 采用斜向市域视角，让赣江、梅岭起伏和城市实体有可见侧面，
   // 避免初始镜头把高德影像看成一张平面图。
   camera.position.set(5400, 3600, 5700)
@@ -892,11 +897,9 @@ async function addCity() {
   ground.rotation.x = -Math.PI / 2
   ground.position.y = -24
   scene.add(ground)
-  const grid = new T.GridHelper(14000, 70, 0x8aac9d, 0xc8ddd2)
-  grid.position.y = -22
-  grid.material.transparent = true
-  grid.material.opacity = .1
-  scene.add(grid)
+  // Do not draw a diagnostic ground grid in the production atlas. At the
+  // overview angle its 200-unit lines read as frozen horizontal stripes over
+  // the terrain while the camera is rotating.
   addCityBase()
   amapRoot = new T.Group()
   scene.add(amapRoot)
