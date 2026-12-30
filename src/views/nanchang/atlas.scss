@@ -1,0 +1,173 @@
+.nanchang-map {
+  position: relative;
+  min-height: 100vh;
+  height: 100vh;
+  overflow: hidden;
+  color: #d8ece8;
+  background: #07171e;
+  font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
+}
+.nanchang-canvas { position: absolute; inset: 0; cursor: grab; }
+.nanchang-canvas:active { cursor: grabbing; }
+.nanchang-canvas canvas { display: block; width: 100%; height: 100%; }
+.nanchang-map-overlay { position: absolute; z-index: 2; inset: 0; overflow: hidden; pointer-events: none; }
+.nanchang-map-label { position: absolute; left: 0; top: 0; color: #1b5148; text-shadow: 0 1px 0 #fff, 1px 0 0 #fff, -1px 0 0 #fff, 0 -1px 0 #fff; font-size: 15px; font-weight: 700; white-space: nowrap; }
+.nanchang-header {
+  position: absolute; z-index: 5; inset: 18px 20px auto;
+  display: flex; align-items: center; gap: 24px;
+  pointer-events: none;
+}
+.nanchang-header > * { pointer-events: auto; }
+.nanchang-brand { display: flex; align-items: center; gap: 11px; padding: 10px 14px; border: 1px solid rgba(140,213,203,.24); border-radius: 14px; background: rgba(5,22,29,.8); box-shadow: 0 18px 60px rgba(0,0,0,.2); }
+.brand-mark { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 12px; color: #10272e; background: #edbd76; font-size: 22px; font-weight: 800; }
+.nanchang-brand h1 { margin: 0; color: #eff9f3; font-size: 18px; letter-spacing: .06em; font-weight: 700; }
+.nanchang-brand small { color: #85aaa8; font-size: 9px; letter-spacing: .18em; }
+.city-switch { display: flex; gap: 3px; padding: 3px; border: 1px solid rgba(140,213,203,.24); border-radius: 12px; background: rgba(5,22,29,.72); }
+.city-switch button, .nanchang-header__actions button { border: 0; color: #a5c6c2; background: transparent; border-radius: 9px; padding: 8px 12px; font: inherit; font-size: 12px; cursor: pointer; }
+.city-switch button:hover, .city-switch__active { color: #10272e !important; background: #a8ddd1 !important; }
+.nanchang-header__actions { display: flex; gap: 8px; margin-left: auto; }
+.nanchang-header__actions button { border: 1px solid rgba(150,221,211,.27); background: rgba(5,22,29,.78); }
+.nanchang-header__actions button:hover { color: #12272d; background: #edbd76; border-color: #edbd76; }
+.nanchang-summary { position: absolute; z-index: 3; top: 94px; right: 20px; display: flex; align-items: center; gap: 11px; padding: 9px 13px; border-radius: 12px; color: #b6d4ce; font-size: 10px; }
+.nanchang-summary b { color: #eff9f3; font-size: 11px; }
+.nanchang-summary span { padding-left: 10px; border-left: 1px solid rgba(135,211,201,.2); }
+.glass { border: 1px solid rgba(135,211,201,.25); background: rgba(6,26,34,.86); box-shadow: 0 20px 70px rgba(0,0,0,.25); backdrop-filter: blur(16px); }
+.nanchang-panel { position: absolute; z-index: 4; top: 94px; left: 20px; width: 320px; max-height: calc(100vh - 160px); border-radius: 16px; overflow: hidden; }
+.panel-fold { width: 100%; padding: 8px 14px; color: #739b98; border: 0; border-bottom: 1px solid rgba(135,211,201,.15); background: rgba(10,44,52,.66); text-align: left; cursor: pointer; font: inherit; font-size: 11px; }
+.nanchang-panel.folded { width: auto; }
+.nanchang-panel.folded .panel-fold { border: 0; }
+.panel-title { padding: 18px 18px 12px; }
+.panel-title span { display: block; color: #eff9f3; font-size: 16px; font-weight: 700; }
+.panel-title small { display: block; margin-top: 4px; color: #7da29e; font-size: 10px; }
+.layer-tools { display: flex; gap: 5px; padding: 0 14px 10px; }
+.layer-tools button { flex: 1; padding: 5px 3px; color: #789e99; border: 1px solid rgba(135,211,201,.15); border-radius: 7px; background: rgba(12,48,54,.48); font: inherit; font-size: 10px; cursor: pointer; }
+.layer-tools button.active { color: #10272e; border-color: #a8ddd1; background: #a8ddd1; }
+.layer-tools button:hover { color: #10272e; background: #edbd76; border-color: #edbd76; }
+.nanchang-search { display: flex; align-items: center; gap: 8px; margin: 0 14px 10px; padding: 8px 10px; border: 1px solid rgba(135,211,201,.18); border-radius: 10px; background: rgba(16,51,57,.56); }
+.nanchang-search input { min-width: 0; flex: 1; color: #e4f2ed; border: 0; outline: 0; background: transparent; font: inherit; font-size: 12px; }
+.nanchang-search span { color: #86beb7; font-size: 11px; }
+.place-list { max-height: min(47vh, 510px); padding: 0 8px 8px; overflow: auto; scrollbar-color: #2d6f6f transparent; }
+.place-list button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px; color: #bdd7d2; border: 1px solid transparent; border-radius: 10px; background: transparent; text-align: left; cursor: pointer; }
+.place-list button:hover, .place-list button.active { border-color: rgba(168,221,209,.25); background: rgba(67,134,132,.2); }
+.place-dot { width: 9px; height: 9px; flex: 0 0 9px; border-radius: 50%; box-shadow: 0 0 13px currentColor; }
+.place-list span:nth-child(2) { flex: 1; min-width: 0; }
+.place-list b, .place-list small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.place-list b { color: #e5f4ef; font-size: 13px; }
+.place-list small { margin-top: 3px; color: #7aa09d; font-size: 10px; }
+.place-list i { color: #77a8a1; font-size: 20px; font-style: normal; }
+.road-list { margin: 0 14px 4px; padding: 8px 0 2px; border-top: 1px solid rgba(135,211,201,.14); }
+.road-list > span { display: block; margin-bottom: 4px; color: #efbd77; font-size: 10px; }
+.road-list button { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; width: 100%; padding: 4px 0; color: #9ec5bf; text-align: left; }
+.road-list button:hover { color: #edbd76; }
+.road-list b { font-size: 11px; font-weight: 600; }
+.road-list small { color: #709590; font-size: 9px; }
+.panel-note { margin: 4px 14px 14px; padding: 10px; color: #719591; border-top: 1px solid rgba(135,211,201,.14); font-size: 10px; line-height: 1.65; }
+.panel-source { margin: -7px 14px 10px; color: #83bcb4; font-size: 10px; line-height: 1.5; }
+.panel-source--error { color: #efbd77; }
+.panel-panoramas { margin: 0 14px 14px; padding: 10px; border-top: 1px solid rgba(135,211,201,.14); }
+.panel-panoramas > span { display: block; margin-bottom: 6px; color: #efbd77; font-size: 10px; }
+.panel-panoramas a { display: flex; justify-content: space-between; gap: 8px; padding: 4px 0; color: #9ac6be; font-size: 10px; text-decoration: none; }
+.panel-panoramas a:hover { color: #edbd76; }
+.panel-panoramas i { font-style: normal; }
+.source-open { width: 100%; margin-top: 6px; padding: 5px 0; color: #9ac6be; border: 1px solid rgba(135,211,201,.18); border-radius: 6px; background: rgba(16,51,57,.56); font: inherit; font-size: 10px; cursor: pointer; }
+.source-open:hover { color: #10272e; background: #edbd76; border-color: #edbd76; }
+.nanchang-detail { position: absolute; z-index: 4; right: 20px; bottom: 78px; width: 300px; padding: 20px; border-radius: 16px; }
+.detail-close { position: absolute; top: 9px; right: 10px; width: 24px; height: 24px; color: #8db6af; border: 0; border-radius: 50%; background: transparent; font-size: 21px; cursor: pointer; }
+.nanchang-detail > small { color: #efbd77; font-size: 10px; letter-spacing: .12em; }
+.nanchang-detail h2 { margin: 7px 0 12px; color: #f1f9f3; font-size: 22px; }
+.nanchang-detail p { margin: 0 0 10px; color: #b9d2ce; font-size: 12px; line-height: 1.7; }
+.nanchang-detail .detail-note { color: #79a29e; font-size: 11px; }
+.detail-walk { width: 100%; margin-top: 8px; padding: 10px; color: #10272e; border: 0; border-radius: 9px; background: #a8ddd1; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
+.detail-walk:hover { background: #edbd76; }
+.detail-pano-mode { width: 100%; margin-top: 7px; padding: 9px; color: #d6eee7; border: 1px solid rgba(168,221,209,.28); border-radius: 9px; background: rgba(36,100,99,.42); font: inherit; font-size: 11px; cursor: pointer; }
+.detail-pano-mode:hover { color: #10272e; background: #edbd76; border-color: #edbd76; }
+.detail-pano { display: block; margin-top: 10px; color: #9ac6be; font-size: 10px; text-align: center; text-decoration: none; }
+.detail-pano:hover { color: #edbd76; }
+.nanchang-hud { position: absolute; z-index: 3; left: 50%; bottom: 46px; display: flex; align-items: center; gap: 9px; padding: 8px 12px; border-radius: 20px; transform: translateX(-50%); white-space: nowrap; }
+.nanchang-hud b { color: #ddf1ea; font-size: 11px; }
+.nanchang-hud small { color: #7ea8a2; font-size: 10px; }
+.hud-dot { width: 7px; height: 7px; border-radius: 50%; background: #8dd5c5; box-shadow: 0 0 12px #8dd5c5; }
+.nanchang-status { position: absolute; z-index: 6; top: 50%; left: 50%; padding: 13px 18px; border-radius: 10px; transform: translate(-50%, -50%); color: #c3e0da; font-size: 12px; }
+.pano-overlay { position: absolute; z-index: 20; inset: 0; display: flex; flex-direction: column; background: #07171e; }
+.pano-overlay__bar { display: flex; align-items: center; gap: 14px; min-height: 54px; padding: 0 18px; color: #dff4ed; border-bottom: 1px solid rgba(135,211,201,.24); background: #08252d; font-size: 12px; }
+.pano-overlay__bar strong { color: #eff9f3; font-size: 14px; }
+.pano-overlay__bar span { color: #86aaa5; flex: 1; }
+.pano-overlay__bar button { padding: 7px 12px; color: #10272e; border: 0; border-radius: 8px; background: #a8ddd1; font: inherit; cursor: pointer; }
+.pano-overlay__bar button:hover { background: #edbd76; }
+.pano-overlay iframe { width: 100%; flex: 1; border: 0; background: #10262c; }
+.pano-overlay__fallback { position: absolute; right: 18px; bottom: 12px; padding: 7px 10px; color: #b8d9d1; border: 1px solid rgba(135,211,201,.28); border-radius: 7px; background: rgba(6,26,34,.82); font-size: 10px; text-decoration: none; }
+.pano-overlay__fallback:hover { color: #edbd76; }
+.nanchang-footer { position: absolute; z-index: 2; right: 18px; bottom: 14px; color: rgba(151,193,185,.6); font-size: 10px; }
+.nanchang-footer a { color: inherit; }
+@media (max-width: 720px) {
+  .nanchang-header { inset: 10px 10px auto; gap: 8px; flex-wrap: wrap; }
+  .nanchang-brand { padding: 7px 10px; }
+  .nanchang-brand h1 { font-size: 15px; }
+  .brand-mark { width: 31px; height: 31px; font-size: 17px; }
+  .city-switch { margin-left: auto; }
+  .nanchang-header__actions { width: 100%; justify-content: flex-end; }
+  .nanchang-summary { top: 176px; left: 10px; right: auto; max-width: calc(100vw - 20px); overflow: auto; }
+  .nanchang-panel { top: 130px; left: 10px; width: min(270px, calc(100vw - 20px)); max-height: min(58vh, calc(100vh - 198px)); }
+  .nanchang-detail { right: 10px; bottom: 64px; width: min(300px, calc(100vw - 20px)); }
+  .nanchang-hud { bottom: 12px; max-width: calc(100vw - 20px); overflow: hidden; }
+  .nanchang-hud small { display: none; }
+  .nanchang-footer { display: none; }
+  .pano-overlay__bar { flex-wrap: wrap; gap: 6px 10px; padding: 8px 10px; }
+  .pano-overlay__bar span { width: 100%; order: 3; }
+}
+
+// 南昌市域总览与绍兴地图保持同一套浅色纸图和浮层样式。
+.nanchang-map {
+  color: #245c50;
+  background: #eaf3ed;
+}
+.nanchang-map .glass {
+  border-color: #d5e6dc;
+  background: rgba(255, 255, 255, .93);
+  box-shadow: 0 18px 50px rgba(32, 76, 64, .13);
+  backdrop-filter: blur(14px);
+}
+.nanchang-brand { border-color: #d6e6dc; background: rgba(255, 255, 255, .95); }
+.nanchang-brand h1 { color: #174f45; }
+.nanchang-brand small { color: #6f9488; }
+.city-switch { border-color: #d3e4da; background: rgba(255, 255, 255, .9); }
+.city-switch button, .nanchang-header__actions button { color: #2a6357; }
+.nanchang-header__actions button { border-color: #cfe2d7; background: rgba(255, 255, 255, .9); }
+.nanchang-header__actions button:hover { color: #fff; }
+.nanchang-summary { color: #507c70; }
+.nanchang-summary b { color: #174f45; }
+.nanchang-summary span { border-left-color: #d8e8df; }
+.panel-fold { color: #6d9588; border-bottom-color: #e1eee6; background: rgba(243, 249, 245, .88); }
+.panel-title span { color: #174f45; }
+.panel-title small { color: #7a9d91; }
+.layer-tools button { color: #427266; border-color: #d5e7dc; background: #f4f9f5; }
+.layer-tools button.active { color: #fff; border-color: #177361; background: #177361; }
+.layer-tools button:hover { color: #fff; }
+.nanchang-search { border-color: #d6e7de; background: #f4f8f5; }
+.nanchang-search input { color: #245c50; }
+.nanchang-search span { color: #71988c; }
+.place-list { scrollbar-color: #8cb9a9 transparent; }
+.place-list button { color: #3e7064; }
+.place-list button:hover, .place-list button.active { border-color: #cfe4d7; background: #edf7f0; }
+.place-list b { color: #245c50; }
+.place-list small { color: #7a9d91; }
+.place-list i { color: #6f9c8d; }
+.road-list { border-top-color: #e0ece5; }
+.road-list > span { color: #c77a43; }
+.road-list button { color: #477a6d; }
+.road-list small { color: #7a9d91; }
+.panel-note, .panel-source, .panel-panoramas { border-top-color: #e0ece5; }
+.panel-note { color: #71958a; }
+.panel-source { color: #5b8f80; }
+.panel-panoramas > span { color: #c77a43; }
+.panel-panoramas a, .source-open { color: #397868; }
+.source-open { border-color: #d5e7dc; background: #f4f9f5; }
+.source-open:hover { color: #fff; }
+.nanchang-detail h2 { color: #174f45; }
+.nanchang-detail p { color: #4c796d; }
+.nanchang-detail .detail-note { color: #789a8f; }
+.detail-pano-mode { color: #286655; border-color: #cfe4d7; background: #edf7f0; }
+.detail-pano { color: #397868; }
+.nanchang-hud b { color: #205b4f; }
+.nanchang-hud small { color: #70968b; }
+.nanchang-footer { color: rgba(62, 111, 95, .62); }

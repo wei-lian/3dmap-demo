@@ -1,0 +1,202 @@
+// 南昌市域地图元数据。城市坐标使用 WGS84，场景局部坐标由 project 转成公里。
+// 公开地标用于演示导航与景区切换，局部模型尺寸仍需实测资料校核。
+export const city = {
+  id: 'nanchang',
+  name: '南昌市',
+  subtitle: 'NANCHANG · JIANGXI',
+  center: { lon: 115.892151, lat: 28.676493 },
+  coverage: '南昌市区与主要旅游片区'
+}
+
+export const districts = [
+  ['东湖区', 115.898, 28.698],
+  ['西湖区', 115.878, 28.657],
+  ['青云谱区', 115.915, 28.635],
+  ['青山湖区', 115.949, 28.689],
+  ['红谷滩区', 115.858, 28.686],
+  ['新建区', 115.815, 28.694],
+  ['湾里管理局', 115.732, 28.720],
+  ['南昌县', 115.943, 28.545],
+  ['安义县', 115.548, 28.846],
+  ['进贤县', 116.242, 28.377]
+].map(([name, lon, lat]) => ({ name, lon, lat }))
+
+const districtByName = name => districts.find(d => d.name === name) || districts[0]
+
+// 用户提供的 720 云作品本身包含 198 个南昌全景机位，统一入口可在站内切换全部机位。
+export const panoramas = [{
+  id: 'nc-all-panos',
+  name: '南昌全景地图 · 198 个机位',
+  href: 'https://www.720yun.com/vr/29028q86x4r',
+  sceneCount: 198
+}]
+
+// 720 云和 360 地图作为两个独立的实景参照入口，不把外部机位伪装成本地三维模型。
+export const panoramaSources = [
+  { id: '720yun', name: '720 云 · 南昌全景地图', href: panoramas[0].href, note: '198 个机位' },
+  { id: '360map', name: '360 地图 · 南昌市全景', href: 'https://m.map.360.cn/m/panorama/index/type=spot&city=%E5%8D%97%E6%98%8C%E5%B8%82', note: '城市景点全景' }
+]
+
+// 360 地图目录里可直接打开的南昌景点全景，其他景点回退到城市景点目录。
+const panorama360ByPlace = {
+  tengwang: 'https://m.map.360.cn/m/search/map_detail/pid=fca2b796423f1260&pano=1',
+  'wangteng-park': 'https://m.map.360.cn/m/search/map_detail/pid=fca2b796423f1260&pano=1',
+  jinfeng: 'https://m.map.360.cn/m/search/map_detail/pid=fc331fd0323b70df&pano=1',
+  shengjin: 'https://m.map.360.cn/m/search/map_detail/pid=61102cfb1818ca87&pano=1'
+}
+
+// 重点街道保留路网检索入口。城市规模地图可在加载 OSM 后由路径数据补全。
+export const streets = [
+  ['八一大道', '东湖区', 115.899, 28.682, 1],
+  ['北京西路', '东湖区', 115.884, 28.681, 1],
+  ['中山路', '东湖区', 115.894, 28.689, 2],
+  ['阳明路', '东湖区', 115.884, 28.700, 2],
+  ['象山北路', '东湖区', 115.887, 28.690, 2],
+  ['沿江中大道', '红谷滩区', 115.857, 28.688, 1],
+  ['红谷中大道', '红谷滩区', 115.861, 28.680, 1],
+  ['会展路', '红谷滩区', 115.855, 28.704, 2],
+  ['庐山南大道', '红谷滩区', 115.856, 28.713, 1],
+  ['洪都大道', '青山湖区', 115.928, 28.675, 1],
+  ['解放西路', '青云谱区', 115.917, 28.647, 1],
+  ['井冈山大道', '青云谱区', 115.910, 28.631, 1],
+  ['金沙大道', '南昌县', 115.923, 28.570, 2],
+  ['昌南大道', '南昌县', 115.902, 28.592, 1],
+  ['梅岭大道', '湾里管理局', 115.748, 28.713, 2],
+  ['紫阳大道', '青山湖区', 115.985, 28.684, 1],
+  ['瑶湖大道', '青山湖区', 116.006, 28.687, 2]
+].map(([name, area, lon, lat, rank]) => ({
+  id: `street-${name}`,
+  name,
+  area,
+  lon,
+  lat,
+  rank,
+  size: rank === 1 ? 2800 : 1700,
+  kind: '街道'
+}))
+
+// 景点按城市公共交通可达的代表性地标分组，detailModel 可按 id 加载局部模型。
+const placeRows = [
+  ['tengwang', '滕王阁', '东湖区', 115.884, 28.682, '赣江东岸的江南三大名楼之一，保留主阁、北园与临江平台。', '主阁与园区按公开平面关系重构，尺寸仍需测绘校核。', '历史人文'],
+  ['bayi-square', '八一广场', '东湖区', 115.900, 28.676, '城市中心广场，包含纪念塔、音乐喷泉与南北轴线。', '广场边界按公开道路关系重构。', '城市地标'],
+  ['autumn-water', '秋水广场', '红谷滩区', 115.855, 28.690, '赣江沿岸大型滨水广场，可观看音乐喷泉与对岸灯光。', '滨水步道和喷泉位置为演示模型。', '滨水空间'],
+  ['bayi-museum', '南昌八一起义纪念馆', '西湖区', 115.891, 28.676, '中山路历史建筑群中的红色文化展馆。', '建筑外观按公开照片重构。', '博物馆'],
+  ['jiangxi-museum', '江西省博物馆', '红谷滩区', 115.851, 28.704, '赣江北岸综合博物馆，含新馆主体与前广场。', '主体轮廓按公开资料重构。', '博物馆'],
+  ['wangteng-park', '滕王阁景区', '东湖区', 115.883, 28.683, '滕王阁、压江亭与江岸园林组成的核心景区。', '园林道路与水体按公开图示重构。', '景区'],
+  ['meiling', '梅岭国家森林公园', '湾里管理局', 115.704, 28.748, '西北山地森林景区，含洪崖丹井、狮子峰等游览节点。', '山体采用地形网格，游线和景点为代表性示意。', '自然风景'],
+  ['hongya', '洪崖丹井', '湾里管理局', 115.721, 28.744, '梅岭诗词文化与溪谷景观节点。', '溪谷与亭台按景区关系重构。', '自然人文'],
+  ['badashanren', '八大山人纪念馆', '青云谱区', 115.911, 28.604, '青云谱道院园林中的书画纪念馆。', '园林与展馆为局部模型。', '博物馆'],
+  ['qingyunpu', '青云谱', '青云谱区', 115.914, 28.606, '南昌古典园林与道院遗址，水池、古树和碑刻相间。', '园林景观按公开游览关系重构。', '历史园林'],
+  ['shengjin', '绳金塔', '西湖区', 115.898, 28.657, '千年古塔及周边历史街区。', '塔体比例按公开资料重构。', '历史建筑'],
+  ['yaohu', '瑶湖郊野森林公园', '青山湖区', 116.010, 28.688, '东部湖区湿地、林带和环湖步道。', '湖岸及游步道为代表性模型。', '湿地公园'],
+  ['aixihu', '艾溪湖湿地公园', '青山湖区', 115.973, 28.705, '东部城市湿地，串联环湖步道、观鸟湿地和科技园区。', '湖岸、湿地岛和观景塔为代表性模型。', '湿地公园'],
+  ['nanchang-star', '南昌之星摩天轮', '红谷滩区', 115.845, 28.665, '赣江南岸地标摩天轮和滨江公园。', '轮盘与滨江平台按公开尺寸比例化。', '城市地标'],
+  ['xianghu', '象湖风景区', '青云谱区', 115.882, 28.617, '南部湖区、湿地和环湖步道组成的休闲景区。', '水体和步道为局部示意。', '湿地公园'],
+  ['laofushan', '老福山', '西湖区', 115.903, 28.663, '老福山立交和南昌老城南门户，连接八一大道与站前路。', '立交、广场与城市界面为示意模型。', '城市地标'],
+  ['wanshougong', '万寿宫历史文化街区', '东湖区', 115.889, 28.691, '沿中山路展开的传统街巷、宫观和商业街区。', '牌楼、街巷和院落为局部模型。', '历史建筑'],
+  ['zoo', '南昌动物园', '青云谱区', 115.892, 28.624, '南部城市公园，包含主入口、科普馆和林下游线。', '入口门楼、展馆和绿地为局部模型。', '主题公园'],
+  ['nanchang-ship', '南昌舰主题园', '红谷滩区', 115.823, 28.677, '赣江北岸国防主题公园，保留舰体、码头和滨江步道。', '舰体、码头和展陈广场为展示级模型。', '城市地标'],
+  ['haihun', '海昏侯国遗址公园', '新建区', 115.801, 28.885, '汉代海昏侯国遗址博物馆与遗址展示园区。', '博物馆体量、遗址台地与园路为代表性模型。', '历史人文'],
+  ['anjian', '安义古村群', '安义县', 115.547, 28.848, '古村落群的街巷、祠堂和民居院落。', '古村取核心街区做局部模型。', '古村落'],
+  ['jinfeng', '凤凰沟', '南昌县', 115.959, 28.515, '花卉、茶园和农田组成的郊野景观。', '园区道路与花田做低模表达。', '郊野景区']
+]
+
+export const places = placeRows.map(([id, name, area, lon, lat, description, precision, kind]) => ({
+  id,
+  name,
+  area,
+  lon,
+  lat,
+  description,
+  precision,
+  kind,
+  yaw: 0,
+  pano: panoramas.filter(p => p.name === name || (name === '滕王阁景区' && p.name === '滕王阁'))
+}))
+
+export const campus = { id: 'campus', name: '南昌大学前湖校区', area: '红谷滩区', lon: 115.786, lat: 28.646 }
+
+// 局部坐标单位为 km，和绍兴城市投影保持一致的接口形状。
+export function project({ lon, lat }) {
+  const [clon, clat] = [city.center.lon, city.center.lat]
+  return [(lon - clon) * 96.7, (clat - lat) * 110.85]
+}
+
+export function districtFor(place) {
+  return districtByName(place.area)
+}
+
+export function findPlace(id) {
+  return places.find(p => p.id === id)
+}
+
+export const defaultPlace = places[0]
+
+// Three.js 场景使用厘米级的演示坐标。保留经纬度字段用于检索，下面的兼容导出
+// 将城市资料转换成场景所需的局部坐标和表现属性，避免把展示数据误当成测绘数据。
+const scenePoint = item => {
+  const [x, z] = project(item)
+  return { x: x * 100, z: z * 100 }
+}
+
+const categoryColors = {
+  '历史人文': '#e6b778',
+  '城市地标': '#e48e70',
+  '滨水空间': '#79c9c4',
+  '博物馆': '#b5a3de',
+  '景区': '#8fc791',
+  '自然风景': '#80c49b',
+  '历史园林': '#c4a882',
+  '湿地公园': '#6ebbc6',
+  '古村落': '#d0ac83',
+  '郊野景区': '#a8c987',
+  '主题公园': '#d28c9e',
+  '遗址公园': '#b99372'
+}
+
+export const nanchangPlaces = places.map((place, index) => ({
+  ...place,
+  ...scenePoint(place),
+  panoramaHref: panoramas[0].href,
+  panorama360Href: panorama360ByPlace[place.id] || panoramaSources[1].href,
+  panoramaCount: panoramas[0].sceneCount,
+  color: categoryColors[place.kind] || '#8ed8d7',
+  height: 34 + (index % 5) * 8,
+  category: place.kind,
+  detail: place.precision
+}))
+
+const roadAngles = {
+  '八一大道': Math.PI / 2,
+  '北京西路': 0.04,
+  '中山路': Math.PI / 2,
+  '阳明路': 0.22,
+  '象山北路': 0.12,
+  '沿江中大道': 0.08,
+  '红谷中大道': 0.09,
+  '会展路': Math.PI / 2,
+  '庐山南大道': 0.04,
+  '洪都大道': 0.14,
+  '解放西路': 0.12,
+  '井冈山大道': Math.PI / 2,
+  '金沙大道': 0.08,
+  '昌南大道': 0.04,
+  '梅岭大道': -0.18,
+  '紫阳大道': 0.06,
+  '瑶湖大道': Math.PI / 2
+}
+
+export const nanchangRoads = streets.map(street => ({
+  ...street,
+  ...scenePoint(street),
+  length: street.size * .1,
+  width: street.rank === 1 ? 3 : 2,
+  angle: roadAngles[street.name] ?? 0
+}))
+
+export const nanchangDistricts = districts.map(district => ({
+  ...district,
+  ...scenePoint(district)
+}))
+
+
