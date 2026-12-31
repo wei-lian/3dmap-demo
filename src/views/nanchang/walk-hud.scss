@@ -35,6 +35,7 @@
   .nc-walk-more h3 { display: flex; align-items: center; gap: 9px; color: #f9fffd; font-size: 16px }
   .nc-walk-more p { margin: 12px 0; color: #e1edea; font-size: 13px; line-height: 1.85 }
   .nc-walk-more button:not(:first-child), .nc-walk-more a { display: flex; width: 100%; justify-content: start; padding: 9px 0; border: 0; background: transparent; color: #d9f8eb; text-decoration: none }
+  .nc-walk-more button[aria-pressed='true'] { padding: 9px 7px; border-radius: 7px; background: #d9f1e8; color: #0e5548 !important }
   .nc-walk-more small { display: block; margin-top: 9px; color: #bed3d1; line-height: 1.7 }
   @media (max-width: 920px), (max-height: 535px) {
     .nc-walk-place { top: 12px; left: 12px; gap: 7px }

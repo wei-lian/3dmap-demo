@@ -5,7 +5,7 @@ import { ArrowLeft, ArrowUpRight, Focus, Footprints, Layers, Moon, Sun } from 'l
 import * as T from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { city, project, nanchangPlaces, nanchangRoads, nanchangDistricts } from './places.js'
-import { scenicStops } from './scenic-stops.js'
+import { scenicStopsFor } from './scenic-stops.js'
 import { clipCityUnderStreet, createStreetWindow } from './street-window.js'
 import { activityOnPaths } from '../city-life/site-activity.js'
 import { loadAmapTexture } from './amap-tiles.js'
@@ -40,7 +40,8 @@ const host = ref()
 const mapOverlay = ref()
 const selected = ref(null)
 const activeScenicStop = shallowRef(null)
-const selectedScenicStops = computed(() => scenicStops[selected.value?.id] || [])
+const selectedScenicStops = computed(() => scenicStopsFor(selected.value))
+const walkNotice = ref('')
 const hasDetailedModel = computed(() => !!selected.value &&
   (DETAILED_LANDMARK_IDS.includes(selected.value.id) || selected.value.id === 'wangteng-park'))
 const query = ref('')
@@ -681,7 +682,7 @@ function makeLandmark(place) {
   const detail = place.id === 'wangteng-park' ? null : createDetailedLandmark(place.id)
   if (detail) {
     // Local models are authored in metres. The city uses one unit per 10 m.
-    const scale = place.id === 'bayi-museum' ? .1 : place.id === 'shengjin' ? .025 : TENGWANG_MODEL_SCALE
+    const scale = ['bayi-museum', 'jiangxi-museum'].includes(place.id) ? .1 : place.id === 'shengjin' ? .025 : TENGWANG_MODEL_SCALE
     detail.scale.setScalar(scale)
     group.add(detail)
     landmarkCollisionBoxes.push(...landmarkObstacles(group, group.position.y))
@@ -1094,9 +1095,10 @@ function ensureSelectedLabel(place) {
 }
 watch(selected, place => {
   activeScenicStop.value = null
+  walkNotice.value = ''
   scenicActivity?.dispose()
   scenicActivity = null
-  if (scene && place && scenicStops[place.id]?.length) {
+  if (scene && place && hasDetailedModel.value && selectedScenicStops.value.length) {
     const base = cityHeight(place.x, place.z)
     const ground = { stand(x, z) {
       const a = place.x + x * .1, b = place.z + z * .1
@@ -1104,9 +1106,10 @@ watch(selected, place => {
         || blockLayer?.blocked(a,b,.07) || insideLandmarkObstacles(landmarkCollisionBoxes,a,b,.07)) return
       return { x, z, y: (cityHeight(a,b) - base) * 10 }
     } }
-    const stops = scenicStops[place.id].map(stop => {
+    const stops = selectedScenicStops.value.filter(stop => !stop.mapPoint).map(stop => {
       const x = stop.dx * 10, z = stop.dz * 10
-      return [stop.name,x,ground.stand(x,z)?.y || 0,z,0,0,0]
+      return [stop.name,x,ground.stand(x,z)?.y || 0,z,(stop.targetDx ?? 0) * 10,
+        (stop.targetHeight ?? 0) * 10,(stop.targetDz ?? 0) * 10]
     })
     scenicActivity = activityOnPaths(stops, ground)
     if (scenicActivity) {
@@ -1121,13 +1124,15 @@ watch(selected, place => {
 function focusScenicStop(stop) {
   if (!selected.value || !orbit || !camera) return
   stopCameraMotion()
+  walkNotice.value = ''
   activeScenicStop.value = stop
   const x = selected.value.x + stop.dx, z = selected.value.z + stop.dz
   const y = cityHeight(x, z)
   const length = Math.hypot(stop.dx, stop.dz) || 1
   const tx = selected.value.x + (stop.targetDx ?? 0), tz = selected.value.z + (stop.targetDz ?? 0)
   orbit.target.set(tx, cityHeight(tx, tz) + (stop.targetHeight ?? 1.5), tz)
-  camera.position.set(x + stop.dx / length * 4, y + 3, z + stop.dz / length * 4)
+  camera.position.set(x + (stop.mapPoint ? 4 : stop.dx / length * 4), y + 3,
+    z + (stop.mapPoint ? 4 : stop.dz / length * 4))
   orbit.update()
 }
 
@@ -1210,40 +1215,49 @@ function walkBlocked(x, z, margin = .02) {
 }
 function walkStart(place, stop = null) {
   const originX = place.x + (stop?.dx || 0), originZ = place.z + (stop?.dz || 0)
-  const grade = cityHeight(originX, originZ)
   // The map uses one scene unit per 10 metres. Start outside the landmark
   // and keep the eye at a human height above the local ground.
   const street = place.walkStreet
-  const radii = stop ? [.3, .6, 1, 1.5, 2] : place.id === 'bayi-museum' ? [8, 12, 16, 20, 25]
+  const radii = stop?.mapPoint ? [.5, .8, 1.2, 2, 3, 4, 6, 8, 10] : stop ? [.3, .6, 1, 1.5, 2] : place.id === 'bayi-museum' ? [8, 12, 16, 20, 25]
     : place.id === 'nanchang-star' ? [30, 36, 42, 50]
     : ['tengwang', 'shengjin', 'bayi-square', 'wangteng-park'].includes(place.id) ? [18, 22, 25, 30] : [8, 12, 18, 25]
   // 展馆与摩天轮从正面起步，其余地标优先从东侧接近。
   const frontAngle = ['bayi-museum', 'nanchang-star'].includes(place.id) ? Math.PI / 2 : 0
   const angles = [0, 1, -1, 2, -2, 3, -3, 4]
+  const radialOffset = (radius, i) => {
+    const angle = frontAngle + i * Math.PI / 4
+    return [Math.cos(angle) * radius, Math.sin(angle) * radius]
+  }
   const spawnCandidates = street ? [1, -1].flatMap(side => [0, .35, .8, 1.5].map(extra => {
     const radius = street.halfWidth + .15 + extra
     return [-street.tz * radius * side, street.tx * radius * side]
-  })) : [...(stop ? [[0, 0]] : []), ...angles.flatMap(i => radii.map(radius => {
-    const angle = frontAngle + i * Math.PI / 4
-    return [Math.cos(angle) * radius, Math.sin(angle) * radius]
-  }))]
-  const modeled = ['tengwang', 'wangteng-park', 'shengjin', 'bayi-square', 'bayi-museum', 'nanchang-star'].includes(place.id)
+  })) : stop?.mapPoint ? radii.flatMap(radius => angles.map(i => radialOffset(radius, i)))
+    : [...(stop ? [[0, 0]] : []), ...angles.flatMap(i => radii.map(radius => radialOffset(radius, i)))]
+  const modeled = DETAILED_LANDMARK_IDS.includes(place.id) || place.id === 'wangteng-park'
   const spawn = chooseWalkSpawn(originX, originZ, spawnCandidates, walkBlocked,
     layers.value.landmarks ? landmarkCollisionBoxes : [], modeled && !stop)
+  if (!spawn || walkBlocked(originX + spawn[0], originZ + spawn[1], .02)) return null
+  const targetX = stop ? place.x + (stop.targetDx ?? 0) : originX + (street ? street.tx * 3 : 0)
+  const targetZ = stop ? place.z + (stop.targetDz ?? 0) : originZ + (street ? street.tz * 3 : 0)
   return {
     x: originX + spawn[0], z: originZ + spawn[1],
-    targetX: stop ? place.x + (stop.targetDx ?? 0) : originX + (street ? street.tx * 3 : 0),
-    targetZ: stop ? place.z + (stop.targetDz ?? 0) : originZ + (street ? street.tz * 3 : 0),
-    targetY: grade + (stop?.targetHeight ?? (street ? .17 : place.id === 'nanchang-star' ? 8 : place.id === 'bayi-museum' ? 1.1 : radii[0] === 18 || stop ? 2 : .7))
+    targetX, targetZ,
+    targetY: cityHeight(targetX, targetZ) + (stop?.targetHeight ?? (street ? .17 : place.id === 'nanchang-star' ? 8 : place.id === 'bayi-museum' ? 1.1 : radii[0] === 18 || stop ? 2 : .7))
   }
 }
 function selectScenicStop(stop) {
   if (!selected.value || !selectedScenicStops.value.includes(stop)) return
+  const start = walkController ? walkStart(selected.value, stop) : null
+  if (walkController && !start) { walkNotice.value = '附近没有可用的步行落点，请选择其他地点。'; return }
+  walkNotice.value = ''
   activeScenicStop.value = stop
-  walkController?.jump(walkStart(selected.value, stop))
+  if (start) walkController?.jump(start)
 }
 function enterFirstPerson(place = selected.value || nanchangPlaces[0], stop = place === selected.value ? activeScenicStop.value : null) {
   if (!renderer || !scene || !camera || !orbit || loading.value || error.value) return
+  const start = walkStart(place, stop)
+  if (!start) { walkNotice.value = '附近没有可用的步行落点，请选择其他地点。'; return }
+  walkNotice.value = ''
   homeView = false
   selected.value = place
   layersOpen.value = false
@@ -1258,7 +1272,7 @@ function enterFirstPerson(place = selected.value || nanchangPlaces[0], stop = pl
     look: walkLook.value,
     onState: state => { walkState.value = state }
   })
-  walkController.jump(walkStart(place, stop))
+  walkController.jump(start)
   setLabelsVisible(false)
   firstPerson.value = true
   orbit.enabled = false
@@ -1319,6 +1333,9 @@ onBeforeUnmount(() => {
   <main class="nanchang-map" :class="{ 'is-first-person': firstPerson, 'is-collapsed': collapsed, 'is-night': !day }">
     <div ref="host" class="nanchang-canvas" aria-label="南昌市三维地图，拖动旋转，滚轮缩放"></div>
     <div ref="mapOverlay" class="nanchang-map-overlay"></div>
+    <div v-if="walkNotice" class="nc-walk-notice" role="status">
+      {{ walkNotice }} <button aria-label="关闭提示" @click="walkNotice = ''">×</button>
+    </div>
     <WalkHud v-if="firstPerson && walkState && walkController" ref="walkHud"
       :place="selected" :places="nanchangPlaces" :stops="selectedScenicStops" :active-stop="activeScenicStop"
       :walk="walkController" :state="walkState" :look="walkLook" :day="day"
@@ -1368,6 +1385,7 @@ onBeforeUnmount(() => {
           <button v-for="stop in selectedScenicStops" :key="stop.name"
             :aria-pressed="activeScenicStop === stop" @click="focusScenicStop(stop)">{{ stop.name }}</button>
         </div>
+        <p v-if="selectedScenicStops.some(stop => stop.mapPoint)" class="detail-note">附近地点来自地图标注，可能位于景区外，入口尚未测绘。</p>
         <button class="detail-walk" @click="enterFirstPerson(selected)"><Footprints/>进入第一视角</button>
         <p class="detail-note">{{ hasDetailedModel ? selected.detail : '当前显示公开建筑轮廓与示意街坊，此景点尚未制作独立细化模型。' }}</p>
         <p class="detail-note">游览点为三维场景中的参考位置。</p>

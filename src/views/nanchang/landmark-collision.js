@@ -1,11 +1,25 @@
 import * as T from 'three'
+import { touches } from '../shaoxing/street-plan.js'
 
 // 只记录与地面步行高度相交的构件。高架部分不会挡住地面通行。
 export function landmarkObstacles(root, groundY) {
   root.updateWorldMatrix(true, true)
   const boxes = []
   root.traverse(node => {
+    if (node.userData.groundFootprints) {
+      for (const footprint of node.userData.groundFootprints) {
+        const ring = footprint.map(([x,z]) => {
+          const p = new T.Vector3(x, 0, z).applyMatrix4(node.matrixWorld)
+          return [p.x, p.z]
+        })
+        boxes.push({ ring })
+      }
+    }
     if (!node.isMesh || !node.geometry) return
+    for (let parent = node.parent; parent; parent = parent.parent) {
+      if (parent.userData.groundFootprints) return
+      if (parent === root) break
+    }
     if (!node.geometry.boundingBox) node.geometry.computeBoundingBox()
     const box = node.geometry.boundingBox.clone().applyMatrix4(node.matrixWorld)
     if (box.min.y > groundY + .17 || box.max.y < groundY + .04) return
@@ -15,7 +29,7 @@ export function landmarkObstacles(root, groundY) {
 }
 
 export function insideLandmarkObstacles(boxes, x, z, margin = .02) {
-  return boxes.some(box => x >= box.minX - margin && x <= box.maxX + margin
+  return boxes.some(box => box.ring ? touches(box.ring, x, z, margin) : x >= box.minX - margin && x <= box.maxX + margin
     && z >= box.minZ - margin && z <= box.maxZ + margin)
 }
 

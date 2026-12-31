@@ -546,3 +546,22 @@
     }
   }
 }
+
+.nc-walk-notice {
+  position: absolute;
+  z-index: 12;
+  top: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border: 1px solid #c5d7cb;
+  border-radius: 10px;
+  color: #244c41;
+  background: #f1f6ef;
+  font-size: 13px;
+
+  button { border: 0; background: transparent; color: inherit; cursor: pointer; font-size: 18px; }
+}

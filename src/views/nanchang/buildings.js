@@ -11,7 +11,8 @@ export const LANDMARK_BOUNDS = {
   shengjin: [1.6, 1.6],
   'nanchang-star': [8.3, 1.8],
   'bayi-square': [4.3, 4.3],
-  'bayi-museum': [2.45, 1.45]
+  'bayi-museum': [2.45, 1.45],
+  'jiangxi-museum': [8.1, 8.8]
 }
 const SPATIAL_CELL = 16
 

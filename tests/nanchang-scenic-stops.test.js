@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { scenicStops } from '../src/views/nanchang/scenic-stops.js'
+import { scenicStops, scenicStopsFor } from '../src/views/nanchang/scenic-stops.js'
+import { scenicMapStops } from '../src/views/nanchang/scenic-map-stops.js'
+import { nanchangPlaces, project } from '../src/views/nanchang/places.js'
 import { createDetailedLandmark } from '../src/views/nanchang/landmarks.js'
 import { landmarkObstacles, insideLandmarkObstacles } from '../src/views/nanchang/landmark-collision.js'
 import { TENGWANG_MODEL_SCALE } from '../src/views/nanchang/landmark-footprints.js'
@@ -9,12 +11,40 @@ test('scenic viewpoints are outside the authored ground obstacles', () => {
   for (const [id, stops] of Object.entries(scenicStops)) {
     const model = createDetailedLandmark(id)
     assert.ok(model, id)
-    model.scale.setScalar(id === 'bayi-museum' ? .1 : id === 'shengjin' ? .025 : TENGWANG_MODEL_SCALE)
+    model.scale.setScalar(['bayi-museum', 'jiangxi-museum'].includes(id) ? .1 : id === 'shengjin' ? .025 : TENGWANG_MODEL_SCALE)
     const obstacles = landmarkObstacles(model, 0)
     for (const stop of stops) {
       assert.equal(insideLandmarkObstacles(obstacles, stop.dx, stop.dz), false, `${id}: ${stop.name}`)
     }
   }
+})
+
+test('地图参考地点按城市投影转换为景区局部坐标', () => {
+  for (const [id, mapped] of Object.entries(scenicMapStops)) {
+    const place = nanchangPlaces.find(item => item.id === id)
+    assert.ok(place, id)
+    const stops = scenicStopsFor(place)
+    const points = [mapped.center, ...mapped.stops]
+    assert.equal(stops.length, points.length)
+    const [px, pz] = project(place)
+    for (const [i, point] of points.entries()) {
+      const [x, z] = project(point)
+      const stop = stops[i]
+      assert.equal(stop.name, point.name)
+      assert.equal(stop.mapPoint, true)
+      assert.ok(Math.abs(stop.dx - (x - px) * 100) < 1e-7, point.name)
+      assert.ok(Math.abs(stop.dz - (z - pz) * 100) < 1e-7, point.name)
+      assert.equal(stop.targetDx, stop.dx)
+      assert.equal(stop.targetDz, stop.dz)
+    }
+  }
+})
+
+test('已建模地点优先使用模型观景点，未知地点没有观景点', () => {
+  assert.equal(scenicStopsFor({ id: 'jiangxi-museum' }), scenicStops['jiangxi-museum'])
+  assert.equal(scenicStopsFor({ id: 'wangteng-park' }), scenicStops.tengwang)
+  assert.deepEqual(scenicStopsFor({ id: 'unknown' }), [])
+  assert.deepEqual(scenicStopsFor(null), [])
 })
 
 test('named Tengwang pavilions use the corresponding modelled wings', () => {

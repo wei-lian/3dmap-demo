@@ -69,7 +69,7 @@ defineExpose({ close })
       </button>
       <button class="nc-walk-glass nc-walk-address" :aria-expanded="menu" @click="help = false; menu = !menu">
         <strong><b>{{ place?.name || '南昌漫游' }}</b><ChevronDown/></strong>
-        <span>南昌街区漫游</span><small>{{ state?.bearing || 0 }}° · 已走 {{ state?.meters || 0 }} 米</small>
+        <span>{{ activeStop?.name || '南昌街区漫游' }}</span><small>{{ state?.bearing || 0 }}° · 已走 {{ state?.meters || 0 }} 米</small>
       </button>
     </section>
     <div class="nc-walk-actions">
@@ -102,6 +102,7 @@ defineExpose({ close })
         <p>{{ place?.description }}</p>
         <template v-if="stops.length">
           <h3>景区地点</h3>
+          <p v-if="stops.some(stop => stop.mapPoint)">地图标注为附近参考点，可能位于景区外，入口尚未测绘。</p>
           <button v-for="stop in stops" :key="stop.name" :aria-pressed="activeStop === stop"
             @click="close(); emit('select-stop', stop)"><MapPin/>{{ stop.name }}</button>
         </template>
