@@ -11,13 +11,14 @@ import { activityOnPaths } from '../city-life/site-activity.js'
 import { loadAmapTexture } from './amap-tiles.js'
 import { osmRoads } from './osm-roads.js'
 import { peripheralRoads } from './peripheral-roads.js'
-import { createBuildings } from './buildings.js'
+import { createBuildings, LANDMARK_BOUNDS } from './buildings.js'
 import { createBlocks } from './blocks.js'
 import { createDetailedLandmark, DETAILED_LANDMARK_IDS } from './landmarks.js'
 import { TENGWANG_MODEL_SCALE } from './landmark-footprints.js'
 import { clipTengwangRoads, clipAdditionalLandmarkRoads } from './landmark-road-mask.js'
 import { landmarkObstacles, landmarkGreenExclusion, insideLandmarkObstacles, chooseWalkSpawn } from './landmark-collision.js'
 import { createGreenTrees } from './green-trees.js'
+import { createNanchangParkLayer, startParkLayout } from './park-layer.js'
 import { shadeTerrain, terrainEdge } from './terrain-edge.js'
 import { overviewFrame } from './overview-frame.js'
 import { createLocalTerrainLayer } from './local-terrain.js'
@@ -105,6 +106,7 @@ let streetWindow
 let scenicActivity
 let cityDataPromise, walkSurface
 let greenTrees
+let greenTreesReady, parkLayer, parkLayoutJob, footprintPromise, blockDataPromise
 let localTerrain
 let elevationSample = null
 let terrainSample = null
@@ -582,10 +584,7 @@ async function loadNanchangBuildingLayer() {
   if (!scene) return
   try {
     const [rows, cityData] = await Promise.all([
-      fetch('/nanchang/buildings.json').then(response => {
-        if (!response.ok) throw new Error(`南昌建筑数据 ${response.status}`)
-        return response.json()
-      }),
+      loadNanchangFootprints(),
       loadCityData()
     ])
     if (disposed || !scene) return
@@ -596,6 +595,22 @@ async function loadNanchangBuildingLayer() {
   } catch (cause) {
     console.warn('南昌矢量建筑暂时不可用', cause)
   }
+}
+
+function loadNanchangFootprints() {
+  if (!footprintPromise) footprintPromise = fetch('/nanchang/buildings.json').then(response => {
+    if (!response.ok) throw new Error(`南昌建筑数据 ${response.status}`)
+    return response.json()
+  }).catch(error => { footprintPromise = null; throw error })
+  return footprintPromise
+}
+
+function loadNanchangBlockData() {
+  if (!blockDataPromise) blockDataPromise = fetch('/nanchang/blocks.bin').then(response => {
+    if (!response.ok) throw new Error(`南昌街坊数据 ${response.status}`)
+    return response.arrayBuffer()
+  }).catch(error => { blockDataPromise = null; throw error })
+  return blockDataPromise
 }
 
 function loadCityData() {
@@ -616,11 +631,11 @@ function loadCityData() {
 // 示意街坊单独加载，失败时仍保留公开建筑轮廓。
 async function loadNanchangBlocks() {
   try {
-    const response = await fetch('/nanchang/blocks.bin')
-    if (!response.ok) throw new Error(`南昌街坊数据 ${response.status}`)
-    const buffer = await response.arrayBuffer()
+    const buffer = await loadNanchangBlockData()
     if (disposed || !scene) return
     blockLayer = createBlocks(buffer, cityHeight, nanchangPlaces)
+    blockLayer.setKit(greenTrees?.getKit())
+    greenTreesReady?.then(() => { if (!disposed) blockLayer?.setKit(greenTrees?.getKit()) })
     if (streetWindow) clipCityUnderStreet({ traverse: visit => {
       blockLayer.root.traverse(visit)
       for (const material of blockLayer.materials || []) visit({ material })
@@ -629,6 +644,34 @@ async function loadNanchangBlocks() {
     scene.add(blockLayer.root)
   } catch (cause) {
     console.warn('南昌示意街坊暂时不可用', cause)
+  }
+}
+
+async function loadNanchangParkLayer() {
+  try {
+    const [cityData, buildings, blocks, areas] = await Promise.all([
+      loadCityData(), loadNanchangFootprints(), loadNanchangBlockData(),
+      fetch('/nanchang/green-areas.json').then(response => {
+        if (!response.ok) throw new Error(`南昌绿地数据 ${response.status}`)
+        return response.json()
+      }), greenTreesReady
+    ])
+    if (disposed || !scene) return
+    const reservations = nanchangPlaces.filter(p => LANDMARK_BOUNDS[p.id]).map(p => {
+      const [hx, hz] = LANDMARK_BOUNDS[p.id]
+      return [(p.x-hx)*10, (p.z-hz)*10, (p.x+hx)*10, (p.z+hz)*10]
+    })
+    parkLayoutJob = startParkLayout({ cityData, buildings, blocks, areas, reservations })
+    const placements = await parkLayoutJob.promise
+    parkLayoutJob = null
+    if (disposed || !scene) return
+    parkLayer = createNanchangParkLayer(placements, cityHeight, greenTrees?.getKit(), greenTrees?.hasTreeNear)
+    if (streetWindow) clipCityUnderStreet(parkLayer.root, streetWindow.uniform)
+    parkLayer.root.visible = false
+    scene.add(parkLayer.root)
+  } catch (cause) {
+    parkLayoutJob = null
+    if (!disposed) console.warn('南昌公园设施暂不可用', cause)
   }
 }
 
@@ -760,7 +803,8 @@ async function addCity() {
   greenTrees = createGreenTrees(cityHeight)
   clipCityUnderStreet(greenTrees.root, streetWindow.uniform)
   scene.add(greenTrees.root)
-  greenTrees.load()
+  greenTreesReady = greenTrees.load()
+  loadNanchangParkLayer()
   amapRoot = new T.Group()
   scene.add(amapRoot)
   // 高德影像是可选参照层。首屏不请求它，让地形和建筑先完成可见的三维总览，
@@ -853,6 +897,11 @@ function animate() {
       firstPerson.value ? 0 : viewDistance,
       landmarkGreenExclusions
     )
+  }
+  if (parkLayer) {
+    parkLayer.update(firstPerson.value ? camera.position.x : orbit.target.x,
+      firstPerson.value ? camera.position.z : orbit.target.z,
+      layers.value.base && !layers.value.amap ? viewDistance : Infinity)
   }
   const detailActive = localTerrain?.update(
     firstPerson.value ? camera.position.x : orbit.target.x,
@@ -1333,6 +1382,8 @@ onBeforeUnmount(() => {
   orbit?.dispose()
   buildingLayer?.dispose?.()
   blockLayer?.dispose?.()
+  parkLayoutJob?.cancel()
+  parkLayer?.dispose()
   greenTrees?.dispose()
   streetWindow?.dispose()
   scenicActivity?.dispose()

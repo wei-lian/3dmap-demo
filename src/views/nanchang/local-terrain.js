@@ -1,5 +1,7 @@
 import * as T from 'three'
 import { tengwangSurfaceMasks } from './landmark-footprints.js'
+import { waterSurfaceGLSL } from '../city-life/water-surface.js'
+import { mapSurfaceGLSL } from '../city-life/map-surface.js'
 
 // Vector coordinates in city.json are metres. The scene uses ten metres per unit.
 const METRES_PER_UNIT = 10
@@ -7,7 +9,7 @@ const OVERVIEW_SPAN = 14400
 const SIZE = 2048
 const LAND_COLORS = { residential: '#e6dfc9', commercial: '#e6d6b9', industrial: '#d0d6ce', retail: '#eddcc0' }
 const GREEN_COLORS = { wood: '#91ad82', park: '#a7bf8d', garden: '#a9c595', grass: '#b1c89a', flowerbed: '#c6c79a', scrub: '#a1b58a' }
-const ROAD_COLORS = ['#e6a163', '#e8ae75', '#edbd86', '#f6d6a0', '#f4e5c7', '#fff8e5', '#e9e1cc', '#f9efd9', '#9b9e91']
+const ROAD_COLORS = ['#667478', '#6d797c', '#758084', '#808a8b', '#8e9693', '#a1a59b', '#b8b6a4', '#b1b3a2', '#777e7d']
 const ROAD_WIDTHS = [26, 22, 17, 13, 10, 7, 3, 5, 8]
 
 // 近景使用米制世界坐标生成轻微表面颗粒。频率随像素覆盖范围衰减，
@@ -81,20 +83,23 @@ export function createLocalTerrainLayer() {
       shader.uniforms.localEnabled = enabled
       shader.vertexShader = `varying vec2 vNanchangGroundMetres;\n${shader.vertexShader}`
         .replace('#include <begin_vertex>', '#include <begin_vertex>\n vNanchangGroundMetres = position.xz * 10.0;')
-      shader.fragmentShader = `${GROUND_SURFACE}\nuniform sampler2D localAtlas;\nuniform vec3 localFrame;\nuniform float localEnabled;\n${shader.fragmentShader}`
+      shader.fragmentShader = `${GROUND_SURFACE}\n${waterSurfaceGLSL}\n${mapSurfaceGLSL}\nuniform sampler2D localAtlas;\nuniform vec3 localFrame;\nuniform float localEnabled;\n${shader.fragmentShader}`
         .replace('#include <map_fragment>', `
           #include <map_fragment>
+          diffuseColor.rgb = cityRoadInk(diffuseColor.rgb);
           vec2 patchUv = (vMapUv - localFrame.xy) * localFrame.z + 0.5;
           float edge = max(abs(patchUv.x - 0.5), abs(patchUv.y - 0.5));
           float blend = (1.0 - smoothstep(0.42, 0.5, edge)) * localEnabled;
           float groundPixel = max(length(dFdx(vNanchangGroundMetres)), length(dFdy(vNanchangGroundMetres)));
           if (blend > 0.0) {
             vec4 detail = texture2D(localAtlas, clamp(patchUv, 0.0, 1.0));
+            float water = cityWaterMask(detail.rgb);
+            if (water > 0.01) detail.rgb *= mix(1.0, cityWaterSurface(vNanchangGroundMetres, groundPixel), water);
             diffuseColor.rgb = mix(diffuseColor.rgb, detail.rgb, blend * detail.a);
             diffuseColor.rgb *= 1.0 + ncGroundSurface(vNanchangGroundMetres, groundPixel) * blend;
           }`)
     }
-    material.customProgramCacheKey = () => 'nanchang-local-terrain-v2'
+    material.customProgramCacheKey = () => 'nanchang-local-terrain-v3'
     material.needsUpdate = true
   }
 

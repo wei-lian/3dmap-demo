@@ -4,6 +4,8 @@ import { infill } from '../shaoxing/street-homes.js'
 import { LANDMARK_BOUNDS } from './buildings.js'
 import { nanchangPlaces } from './places.js'
 import { clipTengwangRoads } from './landmark-road-mask.js'
+import { planting } from '../shaoxing/street-land.js'
+import { grove } from '../shaoxing/grove.js'
 
 const METRES_PER_SCENE_UNIT = 10
 
@@ -59,4 +61,20 @@ export function createNanchangStreetScene({ road, cityData, buildings = [], bloc
       || plan.sites.some(site => touches(site.ring,x,z,margin))
   }
   return { ...detail, center, toScene, toLocal, blocked }
+}
+
+// Street models record avenue trunks during construction. Add the matching
+// foliage after the street has been draped, and sample the same ground for
+// the additional woodland trunks and crowns.
+export function addNanchangStreetCanopy(detail, heightAt) {
+  const landscape = detail.root.userData.landscape
+  if (!landscape) return
+  const { plan, occupied, stops } = landscape
+  const trees = planting(plan, occupied, stops)
+  const base = heightAt(detail.center.x, detail.center.z)
+  const rows = [...trees, ...(plan.avenue || [])].map(([x, , z, h, width, ink]) => {
+    const y = .94 + (heightAt(detail.center.x + x * .1, detail.center.z + z * .1) - base) * 10
+    return [x, y, z, h, width, ink]
+  })
+  detail.root.add(grove(rows, true, trees.length))
 }

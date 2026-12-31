@@ -7,6 +7,7 @@ import { clipAdditionalLandmarkRoads } from './landmark-road-mask.js'
 
 const UNIT = .1
 const HALF = 32
+const streetBindings = new WeakMap()
 
 // Clip only the city building and tree layers under the detailed street window.
 // The same uniform also works for instanced buildings and trees.
@@ -16,11 +17,17 @@ export function clipCityUnderStreet(root, windowUniform) {
     for (const material of [node.material].flat()) {
       if (!material || seen.has(material)) continue
       seen.add(material)
+      // Shared kit materials can be present in both trees and park furniture.
+      // Reuse the uniform instead of injecting the shader declarations twice.
+      const existing = streetBindings.get(material)
+      if (existing) { existing.value = windowUniform; continue }
+      const binding = { value: windowUniform }
+      streetBindings.set(material, binding)
       const previous = material.onBeforeCompile
       const key = material.customProgramCacheKey.bind(material)
       material.onBeforeCompile = shader => {
         previous.call(material, shader)
-        shader.uniforms.streetWindow = { value: windowUniform }
+        shader.uniforms.streetWindow = binding
         shader.vertexShader = 'varying vec2 vStreetWindowXZ;\n' + shader.vertexShader.replace(
           '#include <project_vertex>',
           `vec4 streetPosition = vec4(transformed, 1.0);
@@ -154,7 +161,7 @@ export function createStreetWindow(scene, heightAt, loadCityData) {
     pending = { x, z }
     timer = setTimeout(async () => {
       try {
-        const [cityData, buildings, blocks, plots, { createNanchangStreetScene }] = await load()
+        const [cityData, buildings, blocks, plots, { createNanchangStreetScene, addNanchangStreetCanopy }] = await load()
         if (disposed || ticket !== generation) return
         let road = nearestWalkStreet(cityData.names, x, z, roadName)
         // Once the walker leaves the selected road, use the nearest mapped street.
@@ -171,6 +178,7 @@ export function createStreetWindow(scene, heightAt, loadCityData) {
         if (disposed || ticket !== generation) { release(detail.root); return }
         addStreetSigns(detail.root)
         placeStreetOnTerrain(detail, heightAt)
+        addNanchangStreetCanopy(detail, heightAt)
         surfaces.apply(detail.root)
         clipAdditionalLandmarkRoads(detail.root, { street: true })
         const base = heightAt(detail.center.x, detail.center.z)

@@ -151,7 +151,7 @@ function windowTexture(style) {
   return texture
 }
 
-function makeFarFootprints(features, heightAt) {
+function makeFarFootprints(chunks, heightAt) {
   // 远景仍沿真实轮廓生成墙面，避免用轴对齐包围盒把斜街建筑放大。
   const positions = [], colors = [], color = new T.Color()
   function tri(a, b, c, ink) {
@@ -159,7 +159,9 @@ function makeFarFootprints(features, heightAt) {
     color.setHex(ink)
     for (let i = 0; i < 3; i++) colors.push(color.r, color.g, color.b)
   }
-  for (const feature of features) {
+  for (const chunk of chunks) {
+    chunk.farStart = positions.length / 3
+    for (const feature of chunk.features) {
     const base = Number(heightAt(feature.cx, feature.cz)) || 0
     const footing = foundationHeight(feature, heightAt, base)
     const top = base + feature.height * HEIGHT_SCALE
@@ -176,6 +178,8 @@ function makeFarFootprints(features, heightAt) {
     for (const [a, b, c] of T.ShapeUtils.triangulateShape(ring, [])) {
       tri([ring[a].x, top, ring[a].y], [ring[c].x, top, ring[c].y], [ring[b].x, top, ring[b].y], roof)
     }
+    }
+    chunk.farEnd = positions.length / 3
   }
   const geometry = new T.BufferGeometry()
   geometry.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
@@ -336,7 +340,7 @@ export function displayBuildingHeight(height, footprint) {
 }
 
 // 按固定网格合并轮廓，缩放和漫游只绘制相机周围的网格。
-function makeBuildingChunks(features, heightAt) {
+function buildingCells(features) {
   const cells = new Map()
   for (const feature of features) {
     const ix = Math.floor(feature.cx / BUILDING_CHUNK), iz = Math.floor(feature.cz / BUILDING_CHUNK)
@@ -344,6 +348,13 @@ function makeBuildingChunks(features, heightAt) {
     if (!cells.has(key)) cells.set(key, { ix, iz, features: [] })
     cells.get(key).features.push(feature)
   }
+  return [...cells.values()].map(({ ix, iz, features }) => ({
+    x: (ix + .5) * BUILDING_CHUNK, z: (iz + .5) * BUILDING_CHUNK, features
+  }))
+}
+
+// 同一网格共用远景轮廓和近景立面，切换时避免重复绘制。
+function makeBuildingChunks(cells, heightAt) {
   const wall = FACADES.map((facade, style) => {
     const result = material(0xffffff, { vertexColors: true, map: windowTexture(style), side: T.DoubleSide })
     result.name = `南昌建筑${facade.name}立面`
@@ -352,10 +363,11 @@ function makeBuildingChunks(features, heightAt) {
   const roof = material(0xffffff, { vertexColors: true, side: T.DoubleSide, roughness: .95 })
   const group = new T.Group()
   const chunks = []
-  for (const { ix, iz, features: rows } of cells.values()) {
-    const mesh = makeFootprintMesh(rows, heightAt, wall, roof)
-    const x = (ix + .5) * BUILDING_CHUNK, z = (iz + .5) * BUILDING_CHUNK
-    chunks.push({ mesh, x, z })
+  for (const cell of cells) {
+    const mesh = makeFootprintMesh(cell.features, heightAt, wall, roof)
+    mesh.visible = false
+    cell.mesh = mesh
+    chunks.push(cell)
     group.add(mesh)
   }
   return { group, chunks }
@@ -392,8 +404,15 @@ export function createBuildings(rows = [], data = {}, heightAt = () => 0, places
     feature.facadeStyle = buildingFacadeStyle(feature)
     features.push(feature)
   }
-  const far = makeFarFootprints(features, heightAt)
-  const { group: near, chunks } = makeBuildingChunks(features, heightAt)
+  const buildingGroups = buildingCells(features)
+  const far = makeFarFootprints(buildingGroups, heightAt)
+  const { group: near, chunks } = makeBuildingChunks(buildingGroups, heightAt)
+  // 远景按网格选择索引，保留近处以外的天际线和建筑轮廓。
+  const vertexCount = far.geometry.attributes.position.count
+  const Index = vertexCount > 65535 ? Uint32Array : Uint16Array
+  const farIndex = new T.BufferAttribute(new Index(vertexCount), 1).setUsage(T.DynamicDrawUsage)
+  for (let i = 0; i < vertexCount; i++) farIndex.array[i] = i
+  far.geometry.setIndex(farIndex)
   root.add(far, near)
   near.visible = false
   root.userData.count = features.length
@@ -401,14 +420,25 @@ export function createBuildings(rows = [], data = {}, heightAt = () => 0, places
 
   function update(x = 0, z = 0, distance = 99999, firstPerson = false) {
     const close = firstPerson || distance < 5200
-    far.visible = !close
     near.visible = close
-    if (!close) return
     const radius = firstPerson ? 65 : Math.max(85, Math.min(4000, distance * 1.6 + 60))
+    let changed = false
     for (const chunk of chunks) {
       const dx = Math.max(0, Math.abs(chunk.x - x) - BUILDING_CHUNK / 2)
       const dz = Math.max(0, Math.abs(chunk.z - z) - BUILDING_CHUNK / 2)
-      chunk.mesh.visible = dx * dx + dz * dz <= radius * radius
+      const detailed = close && dx * dx + dz * dz <= radius * radius
+      if (chunk.mesh.visible !== detailed) changed = true
+      chunk.mesh.visible = detailed
+    }
+    if (changed) {
+      let count = 0
+      for (const chunk of chunks) if (!chunk.mesh.visible) {
+        for (let i = chunk.farStart; i < chunk.farEnd; i++) farIndex.array[count++] = i
+      }
+      far.geometry.setDrawRange(0, count)
+      far.visible = count > 0
+      farIndex.clearUpdateRanges()
+      if (count) { farIndex.addUpdateRange(0, count); farIndex.needsUpdate = true }
     }
   }
 

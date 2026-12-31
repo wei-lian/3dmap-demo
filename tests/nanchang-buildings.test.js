@@ -78,3 +78,24 @@ test('坡地建筑墙基延伸到轮廓最低处且屋顶保持水平', () => {
   assert.equal(geometry.boundingBox.max.y, 5)
   layer.dispose()
 })
+
+test('第一视角移动时远处建筑保留，近景与远景不重复', () => {
+  const layer = createBuildings([
+    [20, [0, 0, 100, 0, 100, 100, 0, 100]],
+    [20, [20000, 0, 20100, 0, 20100, 100, 20000, 100]]
+  ], {}, () => 2)
+  const [far, near] = layer.root.children
+  function farXs() {
+    const { index, attributes, drawRange } = far.geometry
+    return Array.from({ length: drawRange.count }, (_, i) => attributes.position.getX(index.getX(i)))
+  }
+  layer.update(0, 0, 0, true)
+  assert.equal(near.children.filter(chunk => chunk.visible).length, 1)
+  assert.ok(far.visible && farXs().every(x => x >= 2000))
+  layer.update(2000, 0, 0, true)
+  assert.equal(near.children.filter(chunk => chunk.visible).length, 1)
+  assert.ok(far.visible && farXs().every(x => x <= 10))
+  layer.update(0, 0, 8000)
+  assert.equal(far.geometry.drawRange.count, far.geometry.attributes.position.count)
+  layer.dispose()
+})
