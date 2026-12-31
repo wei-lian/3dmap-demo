@@ -6,6 +6,9 @@ import { reserved } from './local-sites.js'
 import { landWindow } from './street-plan.js'
 import { release } from './viewer.js'
 import { planActivity } from '../city-life/plan-activity.js'
+import { woodland } from './woodland.js'
+import { districtFurniture } from './district-furniture.js'
+import { campusBuildings } from './district-buildings.js'
 
 // 在离屏画布标出道路和水系禁种区。其余碰撞只查小范围像元，避免逐树遍历全市轮廓。
 function occupancy(area,limit) {
@@ -45,7 +48,7 @@ function occupancy(area,limit) {
 // 市域近景和街区远景共用布置：先占用测绘轮廓与存量建筑，再沿道路补空地和林带。
 export function districtDetails(area,limit,buildings,blocks,coverAt,exclude=0) {
   const {x,z,streets}=area
-  const occupied=occupancy(area,limit),trees=[],houses=[],sites=[]
+  const occupied=occupancy(area,limit),trees=[],houses=[],sites=[],furniture=[]
   const outside=(a,b,r)=>Math.max(Math.abs(a),Math.abs(b))>exclude+r||!exclude
   const inRange=(a,b)=>Math.max(Math.abs(a),Math.abs(b))<limit
   const protectedSite=(a,b,r)=>!exclude&&reserved((a+x)/1000,(b+z)/1000,r/1000)
@@ -98,6 +101,26 @@ export function districtDetails(area,limit,buildings,blocks,coverAt,exclude=0) {
       }
     }
   }
+  // 灯杆、座椅和垃圾桶留在路肩外侧，先占位再布置行道树。
+  for(const p of streets){
+    if(p.rank<1||p.rank>4||p.length<18)continue
+    const seed=Math.round(x+p.ax)+71*Math.round(z+p.az)
+    const yaw=Math.atan2(-p.v,p.u)
+    for(let t=p.length<42?p.length/2:12;t<p.length-4;t+=42){
+      const k=(Math.floor(t/42)+seed)&1?1:-1
+      const [a,b]=p.point(t,k*(p.half+5.5))
+      if(!outside(a,b,2)||occupied(a,b,1.2)||protectedSite(a,b,2))continue
+      const kind=p.rank>=3&&noise(seed,Math.round(t))>.79?'bench':'lamp'
+      furniture.push([a,b,yaw+(k>0?Math.PI:0),kind])
+      occupied(a,b,kind==='bench'?1.5:.8,true)
+      if(kind==='bench'){
+        const [u,v]=p.point(Math.min(p.length-1,t+2.5),k*(p.half+5.5))
+        if(!occupied(u,v,.55)&&!protectedSite(u,v,1)){
+          furniture.push([u,v,yaw,'bin']);occupied(u,v,.6,true)
+        }
+      }
+    }
+  }
   for(const p of streets){
     if(p.rank>5||p.rank<1||p.length<10)continue
     const gap=exclude?23:13
@@ -117,11 +140,11 @@ export function districtDetails(area,limit,buildings,blocks,coverAt,exclude=0) {
       if(noise(i,j-40)<(wood?.55:grove?.36:.027))tree(a,b,i+19*j,wood)
     }
   }
-  return {trees,houses,sites}
+  return {trees,houses,sites,furniture}
 }
 
 // 复用同类建筑的几何和材质。外景以米为单位，市域父节点会再换算为千米。
-export function districtMeshes({trees,houses},elevation) {
+export function districtMeshes({trees,houses,furniture=[]},elevation) {
   const root=grove(trees.map(([x,z,h,w,ink])=>[x,elevation(x,z),z,h,w,ink]))
   const styles={house:[],factory:[],tower:[]}
   for(const row of houses)styles[row[6]===2?'factory':row[4]>17?'tower':'house'].push(row)
@@ -135,6 +158,7 @@ export function districtMeshes({trees,houses},elevation) {
     mesh.name='街区轮廓 · '+type
     root.add(mesh)
   }
+  if(furniture.length)root.add(districtFurniture(furniture,elevation))
   return root
 }
 
@@ -171,9 +195,29 @@ function contactShadows(rows,elevation){
 }
 
 // 镜头停稳后再生成附近的林带和稀疏街坊。窗口移动到边缘才换批次，始终只保留一组。
-export function cityScenery(homes,terrain,blocks,invalidate){
+export function cityScenery(homes,terrain,blocks,invalidate,wood){
   const base=cityBlocks(homes,terrain.height,blocks)
-  let active,activity,timer,center,pending
+  const forest=wood?woodland(wood,terrain.height):null
+  if(forest)base.root.add(forest.root)
+  let active,activity,timer,center,pending,kit,kitModule,kitLayer,kitBuildings,kitRequest,disposed=false
+  const abort=new AbortController()
+  function requestKit(){
+    if(kitRequest||typeof document==='undefined')return
+    kitRequest=import('../city-life/campus-kit.js').then(async m=>{
+      const loaded=await m.loadCampusCityKit(abort.signal)
+      if(disposed){loaded.dispose();return}
+      kitModule=m;kit=loaded
+      center=null
+      invalidate()
+    }).catch(e=>{if(!disposed)console.warn('园区街景模型加载失败，使用基础设施模型',e)})
+  }
+  function clearKitLayer(){
+    for(const layer of [kitLayer,kitBuildings])if(layer){
+      layer.root.removeFromParent()
+      layer.dispose()
+    }
+    kitLayer=kitBuildings=null
+  }
   function clearPending(){
     clearTimeout(timer)
     pending=null
@@ -190,33 +234,70 @@ export function cityScenery(homes,terrain,blocks,invalidate){
     return near&&playing
   }
   function update(x,z,distance,playing=true){
-    base.update(x,z,distance)
+    const preparing=base.update(x,z,distance)
+    const growing=(forest?.update(x,z,distance)||false)||preparing
     if(distance>2.3){
       clearPending()
       if(active)active.visible=false
-      return false
+      return growing
     }
+    requestKit()
     const a=x*1000,b=z*1000
     const close=pt=>pt&&Math.max(Math.abs(a-pt[0]),Math.abs(b-pt[1]))<(distance<.9?145:340)
     if(close(center)){
       clearPending()
       active.visible=true
-      return updateLife(distance,playing)
+      kitLayer?.update({x:a-center[0],y:distance*1000,z:b-center[1]},220,1700)
+      kitBuildings?.update({x:a-center[0],y:distance*1000,z:b-center[1]})
+      return updateLife(distance,playing)||growing
     }
-    if(close(pending))return updateLife(distance,playing)
+    if(close(pending))return updateLife(distance,playing)||growing
     clearPending()
     pending=[a,b]
     timer=setTimeout(()=>{
       const region=landWindow(terrain.data,a,b,1100)
       const rows=districtDetails(region,1100,homes,blocks,terrain.data.coverAt)
       const elevation=(u,v)=>grade((u+a)/1000,(v+b)/1000,terrain.height).y*1000
-      const next=districtMeshes(rows,elevation)
+      let placements=[],renderHouses=rows.houses,nextBuildings
+      if(kit){
+        try{
+          const selected=campusBuildings(rows.houses,kit,[a,b],elevation)
+          if(selected.placements.length){
+            nextBuildings=kitModule.createCampusCityLayer(kit,selected.placements)
+            nextBuildings.update({x:0,y:distance*1000,z:0})
+            renderHouses=selected.remaining
+          }
+        }catch(e){
+          nextBuildings?.dispose()
+          nextBuildings=null
+          console.warn('园区建筑模型不可用，使用原街坊模型',e)
+        }
+        placements=rows.furniture.map(([x,z,angle,kind])=>({x,z,angle,y:elevation(x,z),name:kind==='lamp'?'lantern':kind}))
+        // 靠近观察点的部分树木使用园区树种，其余沿用轻量林带。
+        rows.trees=rows.trees.filter(([x,z,h,w],i)=>{
+          if(Math.hypot(x,z)>210||i%3!==0)return true
+          const name=['camphor','ginkgo','cedar'][Math.abs(Math.round(x+z))%3]
+          const size=kit.get(name).bounds.getSize(new T.Vector3())
+          const sx=h*w/Math.max(size.x,size.z),sy=h/size.y
+          placements.push({name,x,z,y:elevation(x,z),angle:i*2.4,sx,sy,sz:sx})
+          return false
+        })
+      }
+      const next=districtMeshes({...rows,houses:renderHouses,furniture:kit?[]:rows.furniture},elevation)
       if(rows.houses.length||rows.trees.length)next.add(contactShadows(rows,elevation))
       next.position.set(x,0,z)
       next.scale.setScalar(.001)
       activity?.dispose()
+      clearKitLayer()
       release(active)
       active=next
+      kitBuildings=nextBuildings
+      if(kitBuildings)next.add(kitBuildings.root)
+      if(kit&&placements.length){
+        kitLayer=kitModule.createCampusCityLayer(kit,placements)
+        next.add(kitLayer.root)
+        kitLayer.update({x:0,y:distance*1000,z:0},220,1700)
+      }
       // Use the same metre-based coordinates and actual building footprints
       // as the district meshes. Ground height follows the atlas triangle grid.
       const plan={...region,sites:rows.sites,keepClear:(u,v)=>region.wet(u,v)}
@@ -228,12 +309,16 @@ export function cityScenery(homes,terrain,blocks,invalidate){
       base.root.add(next)
       invalidate()
     },145)
-    return updateLife(distance,playing)
+    return updateLife(distance,playing)||growing
   }
   return {root:base.root,update,hide,invalidate,dispose(){
+    disposed=true;abort.abort()
     clearPending()
     activity?.dispose()
+    clearKitLayer()
+    kit?.dispose()
     release(active)
+    forest?.dispose()
     base.dispose()
   }}
 }

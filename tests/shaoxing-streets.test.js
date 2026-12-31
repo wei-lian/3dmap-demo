@@ -58,7 +58,8 @@ test('拉远、隐藏街坊或离开地图都会取消等待中的近景生成',
   assert.ok(!view.root.visible)
   near()
   view.update(-4.484, -14.919, 36)
-  assert.ok(!view.root.visible)
+  assert.ok(view.root.visible) // 拉远仍显示市域建筑，近景任务被取消。
+  assert.ok(view.root.children.filter(child=>child.name==='街坊示意').every(child=>!child.visible))
   near()
   view.dispose()
   await new Promise(resolve => setTimeout(resolve, 180))

@@ -98,13 +98,17 @@ test('城区缩放按需创建建筑，离开时释放实例', () => {
   const blocks=cityBlocks(JSON.parse(asset('buildings.json')),()=>0,
     data.buffer.slice(data.byteOffset,data.byteOffset+data.length))
   const [x,z]=project(campus)
-  blocks.update(x,z,8)
+  for(let frame=0;blocks.update(x,z,8)&&frame<1000;frame++);
   assert.ok(blocks.root instanceof Group && blocks.root.visible)
   let count=0
   blocks.root.traverse(m=>{if(m.isInstancedMesh)count+=m.count})
   assert.ok(count>0)
   blocks.update(x,z,50)
-  assert.ok(!blocks.root.visible)
+  assert.ok(blocks.root.visible)
+  const skyline=blocks.root.getObjectByName('市域建筑远景')
+  assert.ok(skyline.visible && skyline.children.some(g=>g.visible))
+  assert.ok(skyline.children.some(g=>g.children[0].count>0))
+  blocks.root.visible=false
   blocks.dispose()
   assert.equal(blocks.root.children.length,0)
 })

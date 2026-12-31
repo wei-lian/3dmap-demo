@@ -132,11 +132,48 @@ function* measured(homes, heightAt, material, shade) {
   return group
 }
 
+// 街坊实例的立面按实际米数绘制窗格。像素不足时逐渐省略，避免远景闪烁。
+export function blockMaterial() {
+  const material = new T.MeshLambertMaterial({ vertexColors: true })
+  material.onBeforeCompile = shader => {
+    shader.vertexShader = `varying vec3 vBlockMetres; varying vec3 vBlockNormal;\n${shader.vertexShader}`
+      .replace('#include <begin_vertex>', `
+        #include <begin_vertex>
+        vBlockMetres = vec3(0.0);
+        vBlockNormal = vec3(0.0, 1.0, 0.0);
+        #ifdef USE_INSTANCING
+          vec3 size = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
+          vBlockMetres = position * size * 1000.0;
+          vBlockNormal = normal;
+        #endif
+      `)
+    shader.fragmentShader = `varying vec3 vBlockMetres; varying vec3 vBlockNormal;\n${shader.fragmentShader}`
+      .replace('#include <color_fragment>', `
+        #include <color_fragment>
+        vec2 facade = vec2(abs(vBlockNormal.x) > abs(vBlockNormal.z) ? vBlockMetres.z : vBlockMetres.x, vBlockMetres.y);
+        vec2 cell = facade / vec2(3.2, 3.1);
+        float pixel = max(fwidth(facade.x), fwidth(facade.y));
+        float windowDetail = 1.0 - smoothstep(.4, 1.8, pixel);
+        if (abs(vBlockNormal.y) < .35) {
+          vec2 f = fract(cell);
+          float pane = smoothstep(.18, .24, f.x) * (1.0 - smoothstep(.76, .82, f.x))
+            * smoothstep(.24, .30, f.y) * (1.0 - smoothstep(.76, .82, f.y));
+          diffuseColor.rgb *= mix(vec3(1.0), vec3(.39, .51, .57), pane * windowDetail);
+        }
+      `)
+  }
+  material.customProgramCacheKey = () => 'shaoxing-block-facades-v1'
+  return material
+}
+
 export function cityBlocks(homes, heightAt, blocks) {
   const root = new T.Group(), cells = new Map()
+  const skyline = new T.Group()
+  skyline.name = '市域建筑远景'
+  root.add(skyline)
   root.name = '建筑轮廓与街坊示意'
   root.visible = false
-  const stone = new T.MeshLambertMaterial({ vertexColors: true })
+  const stone = blockMaterial()
   const shade = new T.MeshBasicMaterial({
     color: 0x364947, transparent: true, opacity: .19, depthWrite: false,
     polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1
@@ -205,6 +242,30 @@ export function cityBlocks(homes, heightAt, blocks) {
     cell.shade = ground
   }
 
+  // 市域总览也保留建筑。远景每格只用一个实例批次，靠近时再换成带屋顶和窗户的街坊。
+  // 保留整座城市的分块，让 Three.js 根据实例包围球裁剪屏幕外的格子。
+  function distantCell(cell) {
+    if (cell.distant) return
+    const mesh = new T.InstancedMesh(forms.far, stone, cell.sites.length)
+    mesh.name = '市域建筑远景'
+    const matrix = new T.Matrix4(), scale = new T.Vector3(), color = new T.Color()
+    for (const [j, i] of cell.sites.entries()) {
+      const x = bin.getInt32(i, true) / 1000, z = bin.getInt32(i + 4, true) / 1000
+      const { y, dx, dz } = grade(x, z, heightAt)
+      const w = bin.getUint8(i + 8) / 1000, d = bin.getUint8(i + 9) / 1000
+      const height = bin.getUint8(i + 10) / 1000
+      const h = Math.max(height, height * .5 + Math.hypot(dx, dz) * Math.hypot(w, d) * .5)
+      const yaw = -bin.getInt16(i + 12, true) / 10000
+      mesh.setMatrixAt(j, matrix.makeRotationY(yaw).scale(scale.set(w, h, d)).setPosition(x, y, z))
+      mesh.setColorAt(j, color.setHex(tint[bin.getUint16(i + 14, true) % tint.length]))
+    }
+    mesh.computeBoundingSphere()
+    const group = new T.Group()
+    group.add(mesh)
+    skyline.add(group)
+    cell.distant = group
+  }
+
   // 展示页可在向城中俯冲前分帧预建目标周边。原地图仍在第一次放大时按需准备。
   function* prepare(x,z) {
     while(!mapped){nextFootprints();yield}
@@ -216,23 +277,29 @@ export function cityBlocks(homes, heightAt, blocks) {
     }
   }
   function update(x, z, distance) {
-    root.visible = distance <= 30
-    if (!root.visible) return
-    while(!mapped)nextFootprints()
+    root.visible = true
+    // 轮廓三角化分帧推进，避免初次打开市域地图时阻塞交互。
+    const until=performance.now()+4
+    while(!mapped&&performance.now()<until)nextFootprints()
+    if(!mapped)return true
     mapped.children[1].visible = distance < 11
-    const radius = Math.min(23, distance * 1.43) + cellSize * .71
+    const radius = distance <= 30 ? Math.min(23, distance * 1.43) + cellSize * .71 : 0
     for (const cell of cells.values()) {
       const r = Math.hypot(x - cell.x, z - cell.z)
       if (r > radius) {
         if (cell.group) cell.group.visible = false
+        distantCell(cell)
+        cell.distant.visible = true
         continue
       }
+      if (cell.distant) cell.distant.visible = false
       if (!cell.group) makeCell(cell)
       cell.group.visible = true
       cell.shade.visible = distance < 11 && r < 10
       const detail = distance < 8 && r < 7
       for (const m of cell.group.children) if (m !== cell.shade) m.geometry = detail ? forms[m.name] : forms.far
     }
+    return false
   }
   function dispose() {
     root.traverse(m => { if (m.isInstancedMesh) m.dispose() })

@@ -71,13 +71,14 @@ const inset=()=>!compact.value&&!collapsed.value?325:0
 const foot=()=>compact.value?116:104
 const datasets=()=>blockData??=Promise.all([terrain.load('buildings.json'),terrain.load('blocks.bin'),terrain.loadCover()])
 
-// Load ordinary blocks only when the camera approaches the street network.
+// 市域总览与街道近景共用建筑数据，靠近时再生成细节。
 function loadBlocks(){
   if(loadingBlocks)return
-  loadingBlocks=Promise.all([import('./district-detail.js'),datasets()])
-    .then(([m,[h,b]])=>{
+  loadingBlocks=Promise.all([import('./district-detail.js'),datasets(),
+    terrain.load('woodland.bin').catch(e=>{console.warn('山林远景加载失败',e);return null})])
+    .then(([m,[h,b],wood])=>{
       if(!disposed){
-        buildings=m.cityScenery(h,terrain,b,stage.invalidate)
+        buildings=m.cityScenery(h,terrain,b,stage.invalidate,wood)
         terrain.root.add(buildings.root)
         stage.invalidate()
       }
@@ -90,8 +91,8 @@ function refresh(camera,controls,mode){
     terrain.update(target.x,target.z,distance,layers.value,road.value,camera.aspect)
     renderLabels(camera,distance,layers.value,inset(),foot(),road.value,selectedPoi.value)
     nearby.update(target.x,target.z,distance)
-    if(layers.value.blocks&&distance<32)loadBlocks()
-    if(layers.value.blocks&&distance<32){
+    if(layers.value.blocks)loadBlocks()
+    if(layers.value.blocks){
       if(buildings?.update(target.x,target.z,distance,motion.active.value))stage?.invalidate()
     }
     else buildings?.hide()

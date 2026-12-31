@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { places } from './places.js'
 import { coverSampler, districtCover, paintFields } from './landscape.js'
+import { waterSurfaceGLSL } from '../city-life/water-surface.js'
 
 // Distances on the atlas are km. Mesh positions and sampling share the same grid.
 function elevation(grid){
@@ -128,11 +129,18 @@ function overlay(data,texture){
   ground.onBeforeCompile=shader=>{
     shader.uniforms.atlas={value:lines}
     shader.uniforms.rect={value:rectangle}
-    shader.fragmentShader='uniform sampler2D atlas; uniform vec3 rect;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+    shader.vertexShader='varying vec2 vShaoxingMetres;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+      #include <begin_vertex>
+      vShaoxingMetres = position.xz * 1000.0;
+    `)
+    shader.fragmentShader='varying vec2 vShaoxingMetres;\n'+waterSurfaceGLSL+'uniform sampler2D atlas; uniform vec3 rect;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
       #include <map_fragment>
       vec2 localUv = (vMapUv-rect.xy)*rect.z+0.5;
       if (all(greaterThanEqual(localUv, vec2(0.0))) && all(lessThanEqual(localUv, vec2(1.0)))) {
         vec4 ink = texture2D(atlas,localUv);
+        float pixel = max(length(dFdx(vShaoxingMetres)), length(dFdy(vShaoxingMetres)));
+        float water = cityWaterMask(ink.rgb);
+        if (water > 0.01) ink.rgb *= mix(1.0, cityWaterSurface(vShaoxingMetres, pixel), water);
         diffuseColor.rgb = mix(diffuseColor.rgb,ink.rgb,ink.a);
       }`)
   }
@@ -181,7 +189,7 @@ function overlay(data,texture){
     trace(rivers[1]);stroke('#4ea7bc',Math.max(3,px*48))
     if(span<=95){trace(rivers[0]);stroke('#56acbf',Math.max(1.8,px*12))}
     if(options.roads){
-      const colors=['#dd824d','#efb462','#ffdf95','#fff5cd','#fffefa','#ffffff','#f7efe4','#fef7e7','#718484']
+        const colors=['#647277','#6d797c','#758084','#808a8b','#8e9693','#a1a59b','#b8b6a4','#b1b3a2','#777e7d']
       for(let i=8;i>=0;i--){
         if((span>110&&i>3&&i!==8)||(span>50&&i>=5&&i!==8)||(span>15&&i>=6&&i!==8))continue
         const w=Math.max([4.8,3.6,2.8,2,1.9,1.5,1.4,1.3,2][i],px*[27,23,20,16,11,7,3,4,7][i])
@@ -199,7 +207,7 @@ function overlay(data,texture){
           }
           continue
         }
-        if(i<4||span<50)stroke(i<2?'#fff9e9':'rgba(143,139,111,.54)',w+(i<2?2:1))
+        if(i<4||span<50)stroke(i<2?'#b9b9a6':'rgba(143,139,111,.54)',w+(i<2?2:1))
         stroke(colors[i],w)
         if(i===8){
           ctx.setLineDash([6,6]);stroke('#f2f3eb',w*.5);ctx.setLineDash([])
