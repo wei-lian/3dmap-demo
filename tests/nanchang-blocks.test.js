@@ -3,33 +3,36 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { createBlocks, readRecords } from '../src/views/nanchang/blocks.js'
 
-async function loadBlocks() {
-  const buffer = await readFile(new URL('../public/nanchang/blocks.bin', import.meta.url))
-  return buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength)
+function sample() {
+  const buffer = new ArrayBuffer(32), v = new DataView(buffer)
+  for (const [i, x, z] of [[0, 100, 200], [16, 600, 700]]) {
+    v.setInt32(i, x, true); v.setInt32(i+4, z, true)
+    v.setUint8(i+8, 20); v.setUint8(i+9, 12); v.setUint8(i+10, 16)
+    v.setInt16(i+12, 7854, true)
+  }
+  return buffer
 }
 
-test('南昌街坊二进制记录可读取并覆盖城市楼群', async () => {
-  const buffer = await loadBlocks()
-  const records = readRecords(buffer)
-  assert.equal(records.length, 6750)
-  assert.ok(records.some(record => record.height > 4))
-  assert.ok(records.every(record => record.width >= 2.4 && record.depth >= 2.4))
+test('南昌街坊记录使用米制坐标并保持合理体量', async () => {
+  const raw = await readFile(new URL('../public/nanchang/blocks.bin', import.meta.url))
+  const records = readRecords(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength))
+  assert.ok(records.length > 100000)
+  assert.ok(records.every(r => r.width >= 1.3 && r.depth >= .9 && r.height > 0 && r.height <= 3.2))
+  assert.deepEqual(readRecords(sample())[0], { x: 10, z: 20, width: 2, depth: 1.2, height: 1.6, style: 0, yaw: -.7854, seed: 0 })
+  assert.throws(() => readRecords(new ArrayBuffer(1)))
 })
 
-test('南昌街坊层按视距切换并提供避让查询', async () => {
-  const buffer = await loadBlocks()
-  const layer = createBlocks(buffer, () => 2, [{ x: 0, z: 0 }])
-  layer.update(0, 0, 1000, false)
-  assert.equal(layer.root.visible, true)
-  assert.equal(layer.root.children[0].visible, false)
-  assert.equal(layer.root.children[1].visible, true)
-  layer.update(0, 0, 9000, false)
-  assert.equal(layer.root.children[0].visible, true)
-  assert.equal(layer.root.children[1].visible, false)
-  assert.equal(layer.blocked(0, 0), false)
-  assert.equal(layer.blocked(Number.NaN, 0), false)
-  layer.update(0, 0, 1000, true)
-  assert.equal(layer.root.visible, false)
+test('南昌街坊按视距使用分块实例并避让景点和旋转轮廓', () => {
+  const layer = createBlocks(sample(), () => 2, [{ id: 'other', x: 60, z: 70 }])
+  assert.equal(layer.root.userData.count, 1)
+  assert.equal(layer.blocked(10, 20), true)
+  assert.equal(layer.blocked(60, 70), false)
+  assert.equal(layer.blocked(20, 20), false)
+  assert.equal(layer.blocked(NaN, 20), false)
+  layer.update(10, 20, 1000, false)
+  assert.ok(layer.root.children.some(child => child.visible))
+  layer.update(10, 20, 0, true)
+  assert.ok(layer.root.children.some(child => child.visible && child.isGroup))
   layer.dispose()
   assert.equal(layer.root.children.length, 0)
 })

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createBuildings, centerAndExtent, displayBuildingHeight } from '../src/views/nanchang/buildings.js'
+import { createBuildings, centerAndExtent, displayBuildingHeight, buildingRoofStyle } from '../src/views/nanchang/buildings.js'
 
 test('南昌建筑轮廓统一按十米级场景坐标缩放', () => {
   const footprint = centerAndExtent([0, 0, 100, 0, 100, 50, 0, 50, 0, 0])
@@ -9,6 +9,13 @@ test('南昌建筑轮廓统一按十米级场景坐标缩放', () => {
   assert.equal(footprint.cz, 2.5)
   assert.equal(footprint.width, 10)
   assert.equal(footprint.depth, 5)
+})
+
+test('低层斜屋顶仅用于小型四边形，其余保持平顶', () => {
+  const feature = { cx: 0, cz: 0, width: 2, depth: 1, height: 8, points: [[0,0],[2,0],[2,1],[0,1]] }
+  assert.equal(buildingRoofStyle(feature), 'pitched')
+  assert.equal(buildingRoofStyle({ ...feature, height: 25 }), 'flat-detailed')
+  assert.equal(buildingRoofStyle({ ...feature, points: [...feature.points, [0,.5]] }), 'flat-detailed')
 })
 
 test('南昌建筑层提供远近景切换和空间碰撞查询', () => {
@@ -33,6 +40,18 @@ test('南昌建筑层提供远近景切换和空间碰撞查询', () => {
   assert.equal(layer.root.children[1].visible, true)
   layer.dispose()
   assert.equal(layer.root.children.length, 0)
+})
+
+test('远景建筑使用与近景相同的米制比例', () => {
+  const layer = createBuildings([[20, [250,250,350,250,350,350,250,350]]], {}, () => 2)
+  // 远景现在沿真实 footprint 生成合并网格，不再使用 InstancedMesh。
+  // 通过包围盒验证相同的十米级场景比例，避免把实现类型写死在测试里。
+  const far = layer.root.children[0]
+  far.geometry.computeBoundingBox()
+  const bounds = far.geometry.boundingBox
+  assert.deepEqual(bounds.min.toArray(), [25, 2, 25])
+  assert.deepEqual(bounds.max.toArray(), [35, 4, 35])
+  layer.dispose()
 })
 
 test('未建独立模型的景点保留附近建筑，远离镜头的网格不绘制', () => {

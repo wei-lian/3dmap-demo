@@ -4,9 +4,6 @@ import * as T from 'three'
 const COORDINATE_SCALE = 0.1
 const HEIGHT_SCALE = 0.1
 const MAX_FOOTPRINT = 90
-// 市域总览相机距离数公里，原始米制楼高在视图中会收缩成白点。
-// 保留真实轮廓位置，给远景体量做展示级垂向增强，近景仍使用原始比例。
-const FAR_HEIGHT_BOOST = 8.5
 const BUILDING_CHUNK = 64
 // 仅为已单独建模的主体保留空间，场景单位为十米。
 export const LANDMARK_BOUNDS = {
@@ -89,6 +86,16 @@ export function buildingFacadeStyle(feature) {
   return hash < 53 ? 0 : hash < 80 ? 1 : 2
 }
 
+// Only simple, low-rise footprints receive pitched roofs. The remaining
+// buildings use flat roofs with small parapets and occasional stair enclosures.
+export function buildingRoofStyle(feature) {
+  const seed = Math.abs(Math.floor(feature.cx * 37 + feature.cz * 19))
+  const short = Math.min(feature.width, feature.depth)
+  const long = Math.max(feature.width, feature.depth)
+  if (feature.height <= 12 && feature.points.length === 4 && short >= .65 && long <= 3.2 && seed % 5 === 0) return 'pitched'
+  return short >= .9 ? 'flat-detailed' : 'flat'
+}
+
 function windowTexture(style) {
   if (typeof document === 'undefined') return null
   const canvas = document.createElement('canvas')
@@ -134,36 +141,37 @@ function windowTexture(style) {
   return texture
 }
 
-function makeInstances(features, heightAt, boost) {
-  const geometry = new T.BoxGeometry(1, 1, 1)
-  // 远景保持干净的淡青灰体量，窗格纹理只用于近景轮廓，避免缩小后产生噪点。
-  // BoxGeometry 没有顶点色，Three.js 通过 instanceColor 单独提供各栋楼的颜色。
-  const mesh = new T.InstancedMesh(geometry, material(0xffffff), features.length)
-  mesh.name = boost > 1 ? '南昌建筑远景体量' : '南昌建筑近景体量'
-  mesh.castShadow = false
-  mesh.receiveShadow = true
-  // The instances span the entire city. Keep this single draw call from being
-  // culled by the unit box bounds before Three.js has a chance to expand them.
-  mesh.frustumCulled = false
-  const matrix = new T.Matrix4()
-  const position = new T.Vector3()
-  const scale = new T.Vector3()
-  const color = new T.Color()
-  const quaternion = new T.Quaternion()
-  features.forEach((feature, index) => {
-    const base = Math.max(.3, Number(heightAt(feature.cx, feature.cz)) || .3)
-    const height = Math.max(boost > 1 ? 4.5 : 1.2, Math.min(96, feature.height * HEIGHT_SCALE * boost))
-    position.set(feature.cx, base + height / 2, feature.cz)
-    const overviewScale = boost > 1 ? 1.3 : 1
-    scale.set(boost > 1 ? Math.max(2.8, feature.width * overviewScale) : feature.width, height, boost > 1 ? Math.max(2.8, feature.depth * overviewScale) : feature.depth)
-    matrix.compose(position, quaternion, scale)
-    mesh.setMatrixAt(index, matrix)
-    const tone = feature.height > 40 ? 0x93aaa5 : feature.height > 18 ? 0xa6bbb4 : 0xb9cbc3
-    color.setHex(tone)
-    mesh.setColorAt(index, color)
-  })
-  mesh.instanceMatrix.needsUpdate = true
-  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
+function makeFarFootprints(features, heightAt) {
+  // 远景仍沿真实轮廓生成墙面，避免用轴对齐包围盒把斜街建筑放大。
+  const positions = [], colors = [], color = new T.Color()
+  function tri(a, b, c, ink) {
+    positions.push(...a, ...b, ...c)
+    color.setHex(ink)
+    for (let i = 0; i < 3; i++) colors.push(color.r, color.g, color.b)
+  }
+  for (const feature of features) {
+    const base = Number(heightAt(feature.cx, feature.cz)) || 0
+    const top = base + feature.height * HEIGHT_SCALE
+    const ring = feature.points.map(([x, z]) => new T.Vector2(x, z))
+    if (T.ShapeUtils.isClockWise(ring)) ring.reverse()
+    const ink = [0xd0c6b5, 0xc1c8c1, 0xc5afa0, 0xa1b2ba][feature.facadeStyle]
+    for (let i = 0; i < ring.length; i++) {
+      const a = ring[i], b = ring[(i + 1) % ring.length]
+      const loA = [a.x, base, a.y], loB = [b.x, base, b.y]
+      const hiA = [a.x, top, a.y], hiB = [b.x, top, b.y]
+      tri(loA, hiA, hiB, ink); tri(loA, hiB, loB, ink)
+    }
+    const roof = ROOF_COLORS[Math.abs(Math.floor(feature.cx * 37 + feature.cz * 19)) % ROOF_COLORS.length]
+    for (const [a, b, c] of T.ShapeUtils.triangulateShape(ring, [])) {
+      tri([ring[a].x, top, ring[a].y], [ring[c].x, top, ring[c].y], [ring[b].x, top, ring[b].y], roof)
+    }
+  }
+  const geometry = new T.BufferGeometry()
+  geometry.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
+  geometry.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
+  geometry.computeVertexNormals()
+  const mesh = new T.Mesh(geometry, material(0xffffff, { vertexColors: true, side: T.DoubleSide }))
+  mesh.name = '南昌建筑远景轮廓'
   return mesh
 }
 
@@ -192,6 +200,52 @@ function makeFootprintMesh(features, heightAt, wallMaterial, roofMaterial) {
     const scale = .08
     roofUvs.push(a[0] * scale, a[2] * scale, b[0] * scale, b[2] * scale, c[0] * scale, c[2] * scale)
   }
+  const roofQuad = (a, b, c, d, color) => {
+    pushRoofTriangle(a, b, c, color)
+    pushRoofTriangle(a, c, d, color)
+  }
+  const roofPoint = (point, y) => [point.x, y, point.y]
+  function flatRoofDetails(ring, top, feature, roof, seed) {
+    // Narrow parapets follow the actual polygon rather than its bounding box.
+    const center = new T.Vector2(feature.cx, feature.cz)
+    const cap = roof.map(c => Math.min(1, c * 1.16))
+    for (let i = 0; i < ring.length; i++) {
+      const a = ring[i], b = ring[(i + 1) % ring.length]
+      const inset = p => p.clone().add(center.clone().sub(p).normalize().multiplyScalar(.035))
+      const ai = inset(a), bi = inset(b), h = .065
+      roofQuad(roofPoint(a, top), roofPoint(a, top + h), roofPoint(b, top + h), roofPoint(b, top), cap)
+      roofQuad(roofPoint(a, top + h), roofPoint(ai, top + h), roofPoint(bi, top + h), roofPoint(b, top + h), cap)
+    }
+    if (feature.width * feature.depth < 2.4 || seed % 3 === 0) return
+    // A small rooftop stair enclosure is included only when all corners fit.
+    const w = Math.min(.32, feature.width * .15), d = Math.min(.30, feature.depth * .15)
+    const corners = [[-w, -d], [w, -d], [w, d], [-w, d]].map(([x, z]) => new T.Vector2(center.x + x, center.y + z))
+    if (!corners.every(p => insideRing(feature.points, p.x, p.y))) return
+    const wall = roof.map(c => Math.min(1, c * .86))
+    for (let i = 0; i < 4; i++) {
+      const a = corners[i], b = corners[(i + 1) % 4]
+      roofQuad(roofPoint(a, top), roofPoint(a, top + .23), roofPoint(b, top + .23), roofPoint(b, top), wall)
+    }
+    roofQuad(...corners.map(p => roofPoint(p, top + .23)), cap)
+  }
+  function pitchedRoof(ring, top, roof) {
+    // Reorder so the two long sides face one another. The ridge remains
+    // inside the footprint, even for rotated rectangular buildings.
+    let points = [...ring]
+    if (points[0].distanceTo(points[1]) < points[1].distanceTo(points[2])) points = [...points.slice(1), points[0]]
+    const [a, b, c, d] = points
+    const ridge = (t, y) => {
+      const p = a.clone().lerp(b, t).add(d.clone().lerp(c, t)).multiplyScalar(.5)
+      return roofPoint(p, y)
+    }
+    const rise = Math.min(.30, Math.min(a.distanceTo(d), b.distanceTo(c)) * .23)
+    const ra = ridge(.18, top + rise), rb = ridge(.82, top + rise)
+    const shade = roof.map(v => v * .85), light = roof.map(v => Math.min(1, v * 1.13))
+    roofQuad(roofPoint(a, top), roofPoint(b, top), rb, ra, shade)
+    roofQuad(roofPoint(d, top), ra, rb, roofPoint(c, top), light)
+    pushRoofTriangle(roofPoint(a, top), ra, roofPoint(d, top), roof)
+    pushRoofTriangle(roofPoint(b, top), roofPoint(c, top), rb, roof)
+  }
   const groups = []
   const ordered = [...features].sort((a, b) => a.facadeStyle - b.facadeStyle)
   for (const feature of ordered) {
@@ -214,13 +268,19 @@ function makeFootprintMesh(features, heightAt, wallMaterial, roofMaterial) {
       pushTriangle(loA, hiB, loB, wall)
       pushWallUv(a.distanceTo(b), height, style, seed + i)
     }
-    for (const [a, b, c] of T.ShapeUtils.triangulateShape(ring, [])) {
-      pushRoofTriangle(
-        [ring[a].x, base + height, ring[a].y],
-        [ring[c].x, base + height, ring[c].y],
-        [ring[b].x, base + height, ring[b].y],
-        roof
-      )
+    const roofStyle = buildingRoofStyle(feature)
+    if (roofStyle === 'pitched') {
+      pitchedRoof(ring, base + height, roof)
+    } else {
+      for (const [a, b, c] of T.ShapeUtils.triangulateShape(ring, [])) {
+        pushRoofTriangle(
+          [ring[a].x, base + height, ring[a].y],
+          [ring[c].x, base + height, ring[c].y],
+          [ring[b].x, base + height, ring[b].y],
+          roof
+        )
+      }
+      if (roofStyle === 'flat-detailed') flatRoofDetails(ring, base + height, feature, roof, seed)
     }
     const count = positions.length / 3 - start
     const previous = groups[groups.length - 1]
@@ -320,7 +380,7 @@ export function createBuildings(rows = [], data = {}, heightAt = () => 0, places
     feature.facadeStyle = buildingFacadeStyle(feature)
     features.push(feature)
   }
-  const far = makeInstances(features, heightAt, FAR_HEIGHT_BOOST)
+  const far = makeFarFootprints(features, heightAt)
   const { group: near, chunks } = makeBuildingChunks(features, heightAt)
   root.add(far, near)
   near.visible = false

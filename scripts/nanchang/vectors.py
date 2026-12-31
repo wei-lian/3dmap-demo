@@ -197,12 +197,87 @@ ROAD_INDEX = {kind: index for index, kind in enumerate(ROAD_CLASSES)}
 LANDUSE = {"residential", "commercial", "industrial", "retail"}
 
 
+def underground(properties):
+    """OpenFreeMap marks tunnels with brunnel and/or a negative layer."""
+    try:
+        below = float(properties.get("layer", 0)) < 0
+    except (TypeError, ValueError):
+        below = False
+    return properties.get("brunnel") == "tunnel" or below
+
+
+def underground_mask(tile_key, data):
+    # transportation_name omits brunnel/layer. Clip its lines against the
+    # corresponding underground transportation features before merging labels.
+    tunnels = [metric(tile_key, item["geometry"])
+               for item in data.get("transportation", {}).get("features", [])
+               if item.get("properties", {}).get("class") in ROAD_INDEX
+               and underground(item.get("properties", {}))]
+    return geo.union_all(tunnels).buffer(2) if tunnels else None
+
+
+def surface_shape(tile_key, item, layer_name, mask):
+    properties = item.get("properties", {})
+    if underground(properties):
+        return None
+    shape = metric(tile_key, item["geometry"])
+    if layer_name == "transportation_name" and mask is not None:
+        shape = shape.difference(mask)
+    return shape
+
+
 def coords(geometry):
     return geo.get_coordinates(geometry).round().astype(int).flatten().tolist()
 
 
 def save_json(name, data):
     (OUT / name).write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+
+
+def compile_surface_roads():
+    """Refresh roads and labels without regenerating unrelated city layers."""
+    z12, z14 = list(cells(12)), detailed_cells()
+    fine = geo.union_all([bounds(*key) for key in z14]) if z14 else geo.GeometryCollection()
+    roads, ranked = [], {}
+    for index, tile_key in enumerate(z12 + z14):
+        if index % 50 == 0:
+            print(f"surface roads {index}/{len(z12) + len(z14)}", flush=True)
+        clip = bounds(*tile_key).intersection(city)
+        base = clip.difference(fine) if tile_key[0] == 12 and not fine.is_empty else clip
+        if base.is_empty:
+            continue
+        data = features(tile_key)
+        mask = underground_mask(tile_key, data)
+        for layer in ("transportation", "transportation_name"):
+            for item in data.get(layer, {}).get("features", []):
+                properties = item.get("properties", {})
+                kind = properties.get("class")
+                label = properties.get("name") or properties.get("ref")
+                if layer == "transportation" and kind not in ROAD_INDEX or layer == "transportation_name" and not label:
+                    continue
+                if kind not in ROAD_INDEX:
+                    kind = "minor"
+                shape = surface_shape(tile_key, item, layer, mask)
+                if shape is None or shape.is_empty:
+                    continue
+                try:
+                    for part in parts(shape.intersection(base), "LineString"):
+                        if layer == "transportation" and part.length >= 12:
+                            roads.append([ROAD_INDEX[kind], coords(part.simplify(5))])
+                        elif layer == "transportation_name" and part.length >= 28:
+                            ranked.setdefault((label, ROAD_INDEX[kind]), []).append(part.simplify(6))
+                except (ValueError, TypeError, geo.GEOSException):
+                    continue
+    labels = []
+    for (label, kind), group in ranked.items():
+        merged = geo.line_merge(geo.MultiLineString(group))
+        for path in sorted(parts(merged, "LineString"), key=lambda item: -item.length):
+            labels.append([label, kind, coords(path)])
+    city_file = OUT / "city.json"
+    existing = json.loads(city_file.read_text(encoding="utf-8"))
+    existing["roads"], existing["names"] = roads, labels
+    save_json("city.json", existing)
+    print({"surface_roads": len(roads), "surface_names": len(labels)}, flush=True)
 
 
 def compile_vectors():
@@ -223,6 +298,7 @@ def compile_vectors():
         if base.is_empty and zoom == 12:
             continue
         data = features(tile_key)
+        tunnel_mask = underground_mask(tile_key, data)
         for layer_name in ("landuse", "water", "waterway", "building", "transportation", "transportation_name"):
             for item in data.get(layer_name, {}).get("features", []):
                 properties = item.get("properties", {})
@@ -233,8 +309,10 @@ def compile_vectors():
                     if not (properties.get("name") or properties.get("ref")):
                         continue
                     kind = kind if kind in ROAD_INDEX else "minor"
-                shape = metric(tile_key, item["geometry"])
-                if shape.is_empty:
+                shape = (surface_shape(tile_key, item, layer_name, tunnel_mask)
+                         if layer_name in {"transportation", "transportation_name"}
+                         else metric(tile_key, item["geometry"]))
+                if shape is None or shape.is_empty:
                     continue
                 try:
                     if layer_name in {"landuse", "water", "building"}:
@@ -304,6 +382,8 @@ def compile_vectors():
 
 
 def main():
+    if "surface-roads" in sys.argv:
+        compile_surface_roads()
     if "fetch" in sys.argv or "compile" in sys.argv:
         tiles = list(cells(12)) + detailed_cells()
         with ThreadPoolExecutor(max_workers=8) as pool:

@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { tengwangSurfaceMasks } from './landmark-footprints.js'
 
 // Vector coordinates in city.json are metres. The scene uses ten metres per unit.
 const METRES_PER_UNIT = 10
@@ -8,6 +9,36 @@ const LAND_COLORS = { residential: '#e6dfc9', commercial: '#e6d6b9', industrial:
 const GREEN_COLORS = { wood: '#91ad82', park: '#a7bf8d', garden: '#a9c595', grass: '#b1c89a', flowerbed: '#c6c79a', scrub: '#a1b58a' }
 const ROAD_COLORS = ['#e6a163', '#e8ae75', '#edbd86', '#f6d6a0', '#f4e5c7', '#fff8e5', '#e9e1cc', '#f9efd9', '#9b9e91']
 const ROAD_WIDTHS = [26, 22, 17, 13, 10, 7, 3, 5, 8]
+
+// 近景使用米制世界坐标生成轻微表面颗粒。频率随像素覆盖范围衰减，
+// 避免斜视地面和远处出现摩尔纹，移动贴图窗口时图案也不会跟着移动。
+const GROUND_SURFACE = `
+  varying vec2 vNanchangGroundMetres;
+  vec2 ncGroundHash(vec2 p) {
+    vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+    q += dot(q, q.yzx + 33.33);
+    return fract((q.xx + q.yz) * q.zy);
+  }
+  float ncGroundNoise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = ncGroundHash(i).x;
+    float b = ncGroundHash(i + vec2(1.0, 0.0)).x;
+    float c = ncGroundHash(i + vec2(0.0, 1.0)).x;
+    float d = ncGroundHash(i + vec2(1.0, 1.0)).x;
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+  }
+  float ncGroundSurface(vec2 p, float pixel) {
+    float broad = 1.0 - smoothstep(2.0, 8.0, pixel);
+    float medium = 1.0 - smoothstep(0.25, 1.5, pixel);
+    float fine = 1.0 - smoothstep(0.025, 0.18, pixel);
+    float value = 0.0;
+    if (broad > 0.0) value += (ncGroundNoise(p / 8.0) - 0.5) * 0.06 * broad;
+    if (medium > 0.0) value += (ncGroundNoise(p / 1.35 + 17.0) - 0.5) * 0.11 * medium;
+    if (fine > 0.0) value += (ncGroundNoise(p / 0.16 - 9.0) - 0.5) * 0.15 * fine;
+    return value;
+  }
+`
 
 // Store bounds once so redraws only trace features in the current map window.
 function bounds(path) {
@@ -48,18 +79,22 @@ export function createLocalTerrainLayer() {
       shader.uniforms.localAtlas = { value: texture }
       shader.uniforms.localFrame = { value: frame }
       shader.uniforms.localEnabled = enabled
-      shader.fragmentShader = `uniform sampler2D localAtlas;\nuniform vec3 localFrame;\nuniform float localEnabled;\n${shader.fragmentShader}`
+      shader.vertexShader = `varying vec2 vNanchangGroundMetres;\n${shader.vertexShader}`
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\n vNanchangGroundMetres = position.xz * 10.0;')
+      shader.fragmentShader = `${GROUND_SURFACE}\nuniform sampler2D localAtlas;\nuniform vec3 localFrame;\nuniform float localEnabled;\n${shader.fragmentShader}`
         .replace('#include <map_fragment>', `
           #include <map_fragment>
           vec2 patchUv = (vMapUv - localFrame.xy) * localFrame.z + 0.5;
           float edge = max(abs(patchUv.x - 0.5), abs(patchUv.y - 0.5));
           float blend = (1.0 - smoothstep(0.42, 0.5, edge)) * localEnabled;
+          float groundPixel = max(length(dFdx(vNanchangGroundMetres)), length(dFdy(vNanchangGroundMetres)));
           if (blend > 0.0) {
             vec4 detail = texture2D(localAtlas, clamp(patchUv, 0.0, 1.0));
             diffuseColor.rgb = mix(diffuseColor.rgb, detail.rgb, blend * detail.a);
+            diffuseColor.rgb *= 1.0 + ncGroundSurface(vNanchangGroundMetres, groundPixel) * blend;
           }`)
     }
-    material.customProgramCacheKey = () => 'nanchang-local-terrain-v1'
+    material.customProgramCacheKey = () => 'nanchang-local-terrain-v2'
     material.needsUpdate = true
   }
 
@@ -133,6 +168,18 @@ export function createLocalTerrainLayer() {
       ctx.lineWidth = Math.max(kind ? 2.5 : 1.25, px * (kind ? 24 : 7))
       ctx.stroke()
     }
+    // Clip only the road paint under the podium and stairs. Surrounding
+    // streets remain in place and the source centerlines are unchanged.
+    if (showRoads) {
+      ctx.save()
+      for (const mask of tengwangSurfaceMasks) {
+        ctx.beginPath()
+        ctx.rect(0, 0, SIZE, SIZE)
+        path(mask)
+        ctx.closePath()
+        ctx.clip('evenodd')
+      }
+    }
     if (showRoads) for (let kind = 8; kind >= 0; kind--) {
       if (span > 700 && kind > 3 && kind !== 8 || span > 250 && kind > 5 && kind !== 8) continue
       ctx.beginPath()
@@ -141,6 +188,12 @@ export function createLocalTerrainLayer() {
       ctx.strokeStyle = kind < 6 ? '#c6bea8' : '#c8c4aa'
       ctx.lineWidth = width + Math.max(1, px * (kind < 6 ? 3 : 1))
       ctx.stroke()
+      // 道路两侧的路肩和路缘沿已知中心线绘制。路缘只在像素足够时显示。
+      if (span <= 250 && kind < 6 && px >= 1) {
+        ctx.strokeStyle = '#dcd5bd'
+        ctx.lineWidth = width + Math.max(1, px * 1.1)
+        ctx.stroke()
+      }
       ctx.strokeStyle = span <= 250 && kind < 6 ? ['#777c7c', '#818585', '#888b88', '#90918a', '#97978d', '#a3a094'][kind] : ROAD_COLORS[kind]
       ctx.lineWidth = width
       ctx.stroke()
@@ -154,12 +207,41 @@ export function createLocalTerrainLayer() {
         ctx.setLineDash([])
       }
     }
+    if (showRoads) ctx.restore()
     if (span <= 250) for (const building of data.buildings) if (visible(building.bounds)) {
-      // A narrow contact line uses the actual footprint, without drawing
-      // duplicate buildings or inventing ground features.
+      // 按建筑轮廓和高度在同一地表绘制接触阴影。投影方向与场景太阳一致。
+      const p = building.path
+      const h = Math.max(1, Math.min(120, Number(building.height) || 5))
+      const dx = h * 4200 / 7200, dz = -h * 2800 / 7200
+      // 将轮廓与平移后的轮廓连接，避免高层阴影与楼体之间出现空隙。
+      const polygon = vertices => {
+        let area = 0
+        for (let i = 0; i < vertices.length; i++) {
+          const [a, b] = vertices[i], [c, d] = vertices[(i + 1) % vertices.length]
+          area += (a - vertices[0][0]) * (d - vertices[0][1]) - (c - vertices[0][0]) * (b - vertices[0][1])
+        }
+        if (area < 0) vertices.reverse()
+        path(vertices.flat()); ctx.closePath()
+      }
+      const ring = []
+      for (let i = 0; i + 1 < p.length; i += 2) ring.push([p[i], p[i + 1]])
+      ctx.beginPath()
+      polygon(ring.map(([x, z]) => [x + dx, z + dz]))
+      for (let i = 0; i < ring.length; i++) {
+        const a = ring[i], b = ring[(i + 1) % ring.length]
+        polygon([a, b, [b[0] + dx, b[1] + dz], [a[0] + dx, a[1] + dz]])
+      }
+      ctx.fillStyle = 'rgba(53,65,58,.18)'; ctx.fill()
+      // 公开建筑轮廓填充很淡的实际占地色，让没有拉起楼体的区域仍保留
+      // 街坊结构。颜色按公开高度分级，避免把平面地类误画成建筑。
+      const level = Math.max(0, Math.min(1, (h - 5) / 45))
       ctx.beginPath(); path(building.path); ctx.closePath()
-      ctx.strokeStyle = 'rgba(64,73,65,.45)'
-      ctx.lineWidth = Math.max(1, px * .8)
+      ctx.fillStyle = `rgba(${Math.round(158 - level * 34)},${Math.round(151 - level * 26)},${Math.round(132 - level * 22)},.2)`
+      ctx.fill()
+      // 接触线保留建筑边界，地表纹理不会形成悬浮的附加平面。
+      ctx.beginPath(); path(building.path); ctx.closePath()
+      ctx.strokeStyle = 'rgba(64,73,65,.52)'
+      ctx.lineWidth = Math.max(1, px * 1.1)
       ctx.stroke()
     }
     texture.needsUpdate = true

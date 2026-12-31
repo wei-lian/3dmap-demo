@@ -1,163 +1,184 @@
 import * as T from 'three'
+import { LANDMARK_BOUNDS } from './buildings.js'
 
-// 街坊编译器把原始公开坐标转换为十米级场景单位。
-// blocks.bin 中 x/z 已是场景单位整数，宽/深/高用原始米整数除以 10。
+// 16-byte records contain metre coordinates, width/depth/height, land-use
+// style and rotation. The compiler checks mapped roads, water and buildings.
 const CELL = 96
-const MAX_DISTANCE = 15000
-const NEAR_DISTANCE = 4800
-const STYLE_COLORS = [0xa9c3bc, 0x94b2aa, 0x8fa8a0]
+const FAR_CELL = 800
+const COLORS = [0xf2e9d9, 0xe8eef0, 0xe1e3da]
+const ROOFS = [0x687775, 0x778e98, 0x8a8275]
 
-function makeMaterial() {
-  // InstancedMesh supplies per-instance colors through instanceColor. Do not
-  // enable vertex colors here because the shared unit box has no color buffer,
-  // which would multiply every block by black on WebGL implementations that
-  // require an explicit vertex attribute.
-  return new T.MeshStandardMaterial({ color: 0xffffff, roughness: .84, metalness: .02 })
-}
-
-function readRecords(buffer) {
+export function readRecords(buffer) {
   const view = new DataView(buffer)
   if (view.byteLength % 16) throw new Error('南昌街坊数据不完整')
   const records = []
-  for (let offset = 0; offset < view.byteLength; offset += 16) {
-    const x = view.getInt32(offset, true)
-    const z = view.getInt32(offset + 4, true)
-    const width = Math.max(2.4, view.getUint8(offset + 8) / 10)
-    const depth = Math.max(2.4, view.getUint8(offset + 9) / 10)
-    const height = Math.max(1.2, view.getUint8(offset + 10) / 10)
-    const style = view.getUint8(offset + 11) % STYLE_COLORS.length
-    const yaw = -view.getInt16(offset + 12, true) / 10000
-    records.push({ x, z, width, depth, height, style, yaw })
+  for (let i = 0; i < view.byteLength; i += 16) {
+    const x = view.getInt32(i, true) / 10, z = view.getInt32(i + 4, true) / 10
+    const width = view.getUint8(i + 8) / 10, depth = view.getUint8(i + 9) / 10
+    const height = view.getUint8(i + 10) / 10, style = view.getUint8(i + 11) % 3
+    const yaw = -view.getInt16(i + 12, true) / 10000
+    records.push({ x, z, width, depth, height, style, yaw, seed: view.getUint16(i + 14, true) })
   }
   return records
 }
 
-function makeInstances(records, heightAt, near = false) {
-  const geometry = new T.BoxGeometry(1, 1, 1)
-  const mesh = new T.InstancedMesh(geometry, makeMaterial(), records.length)
-  mesh.name = near ? '南昌示意街坊近景楼体' : '南昌示意街坊远景楼体'
-  mesh.castShadow = false
-  mesh.receiveShadow = true
-  const matrix = new T.Matrix4()
-  const position = new T.Vector3()
-  const scale = new T.Vector3()
-  const rotation = new T.Quaternion()
-  const color = new T.Color()
-  records.forEach((record, index) => {
-    const base = Math.max(.4, Number(heightAt(record.x, record.z)) || .4)
-    const overviewScale = near ? 1 : 1.75
-    const height = record.height * (near ? 1 : 2.2)
-    position.set(record.x, base + height / 2, record.z)
-    rotation.setFromAxisAngle(new T.Vector3(0, 1, 0), record.yaw)
-    scale.set(record.width * overviewScale, height, record.depth * overviewScale)
-    matrix.compose(position, rotation, scale)
-    mesh.setMatrixAt(index, matrix)
-    color.setHex(STYLE_COLORS[record.style])
-    mesh.setColorAt(index, color)
-  })
-  mesh.instanceMatrix.needsUpdate = true
-  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
-  return mesh
-}
-
-function makeRoofs(records, heightAt) {
-  const geometry = new T.ConeGeometry(.5, .18, 4)
-  const mesh = new T.InstancedMesh(geometry, makeMaterial(), records.length)
-  mesh.name = '南昌示意街坊屋顶'
-  mesh.castShadow = false
-  mesh.receiveShadow = true
-  const matrix = new T.Matrix4()
-  const position = new T.Vector3()
-  const scale = new T.Vector3()
-  const rotation = new T.Quaternion()
-  const color = new T.Color()
-  records.forEach((record, index) => {
-    const base = Math.max(.4, Number(heightAt(record.x, record.z)) || .4)
-    position.set(record.x, base + record.height + .14, record.z)
-    rotation.setFromAxisAngle(new T.Vector3(0, 1, 0), record.yaw + Math.PI / 4)
-    scale.set(record.width * .86, 1, record.depth * .86)
-    matrix.compose(position, rotation, scale)
-    mesh.setMatrixAt(index, matrix)
-    color.setHex(record.style === 1 ? 0x6d8b83 : record.style === 2 ? 0x71847d : 0x7e9e92)
-    mesh.setColorAt(index, color)
-  })
-  mesh.instanceMatrix.needsUpdate = true
-  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
-  return mesh
-}
-
-/** Build deterministic infill blocks from public land-use compiler records. */
-export function createBlocks(buffer, heightAt = () => 0, places = []) {
-  const records = readRecords(buffer)
-  const root = new T.Group()
-  root.name = '南昌城市示意街坊'
-  const far = makeInstances(records, heightAt, false)
-  const near = new T.Group()
-  near.name = '南昌城市示意街坊近景'
-  near.add(makeInstances(records, heightAt, true), makeRoofs(records, heightAt))
-  near.visible = false
-  root.add(far, near)
-  root.userData.count = records.length
-  root.userData.source = 'OpenStreetMap land-use infill'
-
-  // 将街坊包围盒放入稀疏哈希，用于第一视角避让。
-  const cells = new Map()
-  const cellKey = (x, z) => `${x}:${z}`
-  const add = (ix, iz, record) => {
-    const key = cellKey(ix, iz)
-    const list = cells.get(key)
-    if (list) list.push(record)
-    else cells.set(key, [record])
+// Geometries follow the same pitched roofs, windows and stepped towers used
+// by the Shaoxing atlas, with unit height from 0 to 1.
+function prototype(kind) {
+  const positions = [], colors = [], color = new T.Color()
+  function tri(a, b, c, ink) {
+    positions.push(...a, ...b, ...c)
+    color.setHex(ink)
+    for (let i = 0; i < 3; i++) colors.push(color.r, color.g, color.b)
   }
-  for (const record of records) {
-    const minX = record.x - record.width / 2, maxX = record.x + record.width / 2
-    const minZ = record.z - record.depth / 2, maxZ = record.z + record.depth / 2
-    for (let ix = Math.floor(minX / CELL); ix <= Math.floor(maxX / CELL); ix++) {
-      for (let iz = Math.floor(minZ / CELL); iz <= Math.floor(maxZ / CELL); iz++) add(ix, iz, record)
-    }
+  function quad(a, b, c, d, ink) { tri(a, b, c, ink); tri(a, c, d, ink) }
+  const ring = (y, r = .5) => [[-r,y,-r],[r,y,-r],[r,y,r],[-r,y,r]]
+  function band(a, b, ink) {
+    for (let i = 0; i < 4; i++) quad(a[i], b[i], b[(i+1)%4], a[(i+1)%4], ink)
   }
-  const placeClearance = places.map(place => [Number(place.x) || 0, Number(place.z) || 0])
-  function blocked(x, z, margin = 0) {
-    const px = Number(x), pz = Number(z), safe = Math.max(0, Number(margin) || 0)
-    if (!Number.isFinite(px) || !Number.isFinite(pz)) return false
-    for (const [placeX, placeZ] of placeClearance) if (Math.hypot(px - placeX, pz - placeZ) < 8 + safe) return false
-    const minX = Math.floor((px - safe) / CELL), maxX = Math.floor((px + safe) / CELL)
-    const minZ = Math.floor((pz - safe) / CELL), maxZ = Math.floor((pz + safe) / CELL)
-    const seen = new Set()
-    for (let ix = minX; ix <= maxX; ix++) {
-      for (let iz = minZ; iz <= maxZ; iz++) {
-        for (const record of cells.get(cellKey(ix, iz)) || []) {
-          if (seen.has(record)) continue
-          seen.add(record)
-          if (Math.abs(px - record.x) <= record.width / 2 + safe && Math.abs(pz - record.z) <= record.depth / 2 + safe) return true
+  function cap(a, ink) { quad(a[0], a[3], a[2], a[1], ink) }
+  if (kind === 'far') {
+    band(ring(0), ring(1), 0xfffaee)
+    cap(ring(1), 0xb0bbb9)
+  } else if (kind === 'tower') {
+    const levels = [0, .12, .19, .77, .82, .94]
+    const ink = [0xd8d1c4, 0x9aaeb3, 0xfff8e9, 0x9daeb2, 0xf5eadd]
+    for (let i = 0; i < ink.length; i++) band(ring(levels[i]), ring(levels[i+1]), ink[i])
+    cap(ring(.94), 0xa7b4b5)
+    band(ring(.94, .31), ring(1, .31), 0xf6eee0)
+    cap(ring(1, .31), 0xa7b4b5)
+  } else {
+    const factory = kind === 'factory'
+    band(ring(0), ring(.13), 0xd7cdbb)
+    band(ring(.13), ring(.84), 0xfff7e8)
+    for (const side of [-1, 1]) {
+      const d = .503 * side
+      for (const y of factory ? [.47] : [.25, .57]) {
+        for (const x of [-.30, 0, .30]) {
+          quad([x-.08,y,d],[x+.08,y,d],[x+.08,y+.16,d],[x-.08,y+.16,d],0x60747a)
         }
+        for (const z of [-.23, .23]) {
+          quad([d,y,z-.07],[d,y,z+.07],[d,y+.16,z+.07],[d,y+.16,z-.07],0x61767a)
+        }
+      }
+    }
+    const [a,b,c,d] = ring(.84), l = [-.5,1,0], r = [.5,1,0]
+    tri(a,d,l,0xfff5e6); tri(b,r,c,0xfff5e6)
+    quad(a,l,r,b,factory ? 0x829ba4 : 0x58646a)
+    quad(d,c,r,l,factory ? 0x9eb4b8 : 0x747975)
+  }
+  const geometry = new T.BufferGeometry()
+  geometry.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
+  geometry.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
+  geometry.computeVertexNormals()
+  return geometry
+}
+
+function overlaps(record, x, z, margin) {
+  const dx = x - record.x, dz = z - record.z
+  const c = Math.cos(record.yaw), s = Math.sin(record.yaw)
+  const lx = dx * c - dz * s, lz = dx * s + dz * c
+  return Math.abs(lx) <= record.width / 2 + margin && Math.abs(lz) <= record.depth / 2 + margin
+}
+
+export function createBlocks(buffer, heightAt = () => 0, places = []) {
+  const root = new T.Group()
+  root.name = '南昌示意街坊'
+  const reserved = places.filter(p => Number.isFinite(p.x) && Number.isFinite(p.z))
+  const cells = new Map(), farCells = new Map()
+  let count = 0
+  for (const record of readRecords(buffer)) {
+    const radius = Math.hypot(record.width, record.depth) / 2
+    if (reserved.some(p => {
+      const bounds = LANDMARK_BOUNDS[p.id]
+      return bounds ? Math.abs(record.x - p.x) < bounds[0] + radius + .4 && Math.abs(record.z - p.z) < bounds[1] + radius + .4
+        : Math.hypot(record.x - p.x, record.z - p.z) < 8 + radius
+    })) continue
+    const ix = Math.floor(record.x / CELL), iz = Math.floor(record.z / CELL), key = `${ix}:${iz}`
+    if (!cells.has(key)) cells.set(key, { x: (ix+.5)*CELL, z: (iz+.5)*CELL, records: [], root: null })
+    cells.get(key).records.push(record)
+    const fx = Math.floor(record.x / FAR_CELL), fz = Math.floor(record.z / FAR_CELL), fk = `${fx}:${fz}`
+    if (!farCells.has(fk)) farCells.set(fk, { x: (fx+.5)*FAR_CELL, z: (fz+.5)*FAR_CELL, records: [], root: null })
+    farCells.get(fk).records.push(record)
+    count++
+  }
+  const forms = Object.fromEntries(['far', 'house', 'factory', 'tower'].map(kind => [kind, prototype(kind)]))
+  const material = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide })
+  const mat = new T.Matrix4(), scale = new T.Vector3(), color = new T.Color()
+  function instance(rows, kind) {
+    const mesh = new T.InstancedMesh(forms[kind], material, rows.length)
+    mesh.name = `示意街坊 · ${kind}`
+    for (const [i, r] of rows.entries()) {
+      const y = r.base ??= Number(heightAt(r.x, r.z)) || .4
+      mat.makeRotationY(r.yaw).scale(scale.set(r.width, r.height, r.depth)).setPosition(r.x, y, r.z)
+      mesh.setMatrixAt(i, mat)
+      mesh.setColorAt(i, color.setHex(COLORS[r.style]))
+    }
+    mesh.instanceMatrix.needsUpdate = true
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
+    mesh.computeBoundingSphere()
+    return mesh
+  }
+  function makeCell(cell) {
+    const group = new T.Group()
+    cell.root = group
+    root.add(group)
+  }
+  function detailCell(cell) {
+    const group = cell.root
+    if (group.userData.detail) return
+    const detail = new T.Group()
+    const rows = { house: [], factory: [], tower: [] }
+    for (const r of cell.records) rows[r.style === 2 ? 'factory' : r.height > 2.1 ? 'tower' : 'house'].push(r)
+    for (const [kind, list] of Object.entries(rows)) if (list.length) detail.add(instance(list, kind))
+    group.userData.detail = detail
+    group.add(detail)
+  }
+  function blocked(x, z, margin = 0) {
+    if (!Number.isFinite(x) || !Number.isFinite(z)) return false
+    const m = Math.max(0, Number(margin) || 0), reach = 5 + m
+    for (let ix = Math.floor((x-reach)/CELL); ix <= Math.floor((x+reach)/CELL); ix++) {
+      for (let iz = Math.floor((z-reach)/CELL); iz <= Math.floor((z+reach)/CELL); iz++) {
+        for (const r of cells.get(`${ix}:${iz}`)?.records || []) if (overlaps(r, x, z, m)) return true
       }
     }
     return false
   }
-
+  let lastUpdate = ''
   function update(x = 0, z = 0, distance = 99999, firstPerson = false) {
-    if (firstPerson || distance > MAX_DISTANCE) {
-      root.visible = false
-      return
+    root.visible = firstPerson || distance < 30000
+    if (!root.visible) return
+    const key = `${Math.floor(x/16)}:${Math.floor(z/16)}:${Math.ceil(distance/32)}:${firstPerson}`
+    if (key === lastUpdate) return
+    lastUpdate = key
+    const radius = firstPerson ? 110 : Math.min(9000, Math.max(180, distance * 1.7 + 100))
+    const detailed = firstPerson || distance < 180
+    // Coarse tiles keep the city overview to a small number of draw calls.
+    for (const cell of farCells.values()) {
+      const dx = Math.max(0, Math.abs(cell.x-x)-FAR_CELL/2), dz = Math.max(0, Math.abs(cell.z-z)-FAR_CELL/2)
+      const show = !detailed && dx*dx + dz*dz <= radius*radius
+      if (show && !cell.root) {
+        cell.root = instance(cell.records, 'far')
+        root.add(cell.root)
+      }
+      if (cell.root) cell.root.visible = show
     }
-    root.visible = true
-    const close = distance < NEAR_DISTANCE
-    far.visible = !close
-    near.visible = close
+    for (const cell of cells.values()) {
+      const dx = Math.max(0, Math.abs(cell.x-x)-CELL/2), dz = Math.max(0, Math.abs(cell.z-z)-CELL/2)
+      const show = detailed && dx*dx + dz*dz <= radius*radius
+      if (show && !cell.root) { makeCell(cell); detailCell(cell) }
+      if (cell.root) cell.root.visible = show
+    }
   }
-
   function dispose() {
-    root.traverse(node => {
-      if (!node.isMesh) return
-      node.geometry?.dispose?.()
-      node.material?.dispose?.()
-    })
+    root.traverse(node => { if (node.isInstancedMesh) node.dispose() })
+    Object.values(forms).forEach(g => g.dispose())
+    material.dispose()
     root.clear()
     cells.clear()
+    farCells.clear()
   }
-
+  root.userData.count = count
+  root.userData.source = '示意街坊，依据公开土地利用并避让已知道路、水域与建筑'
   return { root, update, blocked, dispose }
 }
-
-export { readRecords }

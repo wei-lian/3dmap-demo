@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { finishLandmark } from './landmark-finish.js'
 
 // Landmark geometry is kept self-contained for later replacement by measured assets.
 export const DETAILED_LANDMARK_IDS = ['tengwang', 'shengjin', 'nanchang-star', 'bayi-square', 'bayi-museum']
@@ -229,18 +230,40 @@ function makeTengwang() {
   const finial = new T.Mesh(new T.ConeGeometry(4, 8, 8), makeMaterial(gold))
   finial.position.set(0, 155, 0)
   root.add(finial)
-  // The lion pair and the broad river-facing stairs are visible in the supplied
-  // reference panorama, so keep them as a distinct foreground cue.
+  // 石狮由底座、躯干、四足、鬃毛和卷尾组成，避免远看成为两个球体。
   for (const x of [-43, 43]) {
-    box(root, 18, 5, 18, x, 7, 110, stone)
-    const body = new T.Mesh(new T.SphereGeometry(8, 12, 8), makeMaterial(0x343b39, { roughness: .92 }))
-    body.scale.set(1, 1.25, .82)
-    body.position.set(x, 18, 110)
-    root.add(body)
-    const head = new T.Mesh(new T.SphereGeometry(5.4, 10, 8), makeMaterial(0x414845, { roughness: .9 }))
-    head.position.set(x, 29, 110)
-    root.add(head)
-    for (const dx of [-3.8, 3.8]) cylinder(root, 1.6, 1.6, 5, x + dx, 34, 110, 0x414845, 8)
+    const carved = 0x656b66, recess = 0x414842
+    const oval = (dx, y, z, sx, sy, sz, color = carved) => {
+      const mesh = new T.Mesh(new T.SphereGeometry(1, 10, 8), makeMaterial(color, { roughness: .94 }))
+      mesh.scale.set(sx, sy, sz)
+      mesh.position.set(x + dx, y, z)
+      root.add(mesh)
+    }
+    box(root, 18, 3, 18, x, 1.5, 110, stone)
+    box(root, 15, 4, 15, x, 5, 110, 0x9f7e67)
+    box(root, 17, 1.5, 17, x, 7.75, 110, stone)
+    oval(0, 12.2, 109.4, 3.1, 3.5, 4.6)
+    for (const dx of [-2.1, 2.1]) {
+      oval(dx, 10.7, 107.7, 1.7, 2.5, 2.1)
+      oval(dx, 11.2, 112.2, 1.15, 2.6, 1.25)
+      oval(dx, 9.1, 113.2, 1.45, .8, 1.9)
+    }
+    oval(0, 15.6, 112.1, 3.25, 3.25, 2.9)
+    for (let i = 0; i < 10; i++) {
+      const a = i * Math.PI / 5
+      oval(Math.cos(a) * 2.65, 15.7 + Math.sin(a) * 2.65, 112.5, 1.05, 1.05, 1.15)
+    }
+    oval(0, 15.2, 114.5, 2.15, 1.55, 1.6)
+    oval(0, 15.8, 115.8, .95, .65, .65, recess)
+    for (const dx of [-1.55, 1.55]) {
+      oval(dx, 16.45, 114.3, .52, .43, .45, recess)
+      oval(dx * 1.25, 18.1, 112.5, .85, 1.0, .78)
+    }
+    const tailPath = new T.CatmullRomCurve3([
+      new T.Vector3(x, 11.5, 106), new T.Vector3(x + 2.8, 13, 105),
+      new T.Vector3(x + 3.1, 15, 107), new T.Vector3(x + 1.7, 15.3, 108)
+    ])
+    root.add(new T.Mesh(new T.TubeGeometry(tailPath, 12, .55, 6, false), makeMaterial(carved, { roughness: .94 })))
   }
   root.userData.detailSource = '依据公开形制资料建立的展示级结构模型'
   root.userData.referenceNotes = '57.5m 主阁、12m 两级台座、明三暗七、南北压江亭与挹翠亭'
@@ -526,12 +549,12 @@ function makeBayiMuseum() {
 
 export function createDetailedLandmark(placeOrId) {
   const id = typeof placeOrId === 'string' ? placeOrId : placeOrId?.id
-  if (id === 'tengwang' || id === 'wangteng-park') return makeTengwang()
-  if (id === 'shengjin') return makeShengjin()
-  if (id === 'nanchang-star') return makeNanchangStar()
-  if (id === 'bayi-square') return makeBayiTower()
-  if (id === 'bayi-museum') return makeBayiMuseum()
-  return null
+  const model = id === 'tengwang' || id === 'wangteng-park' ? makeTengwang()
+    : id === 'shengjin' ? makeShengjin()
+    : id === 'nanchang-star' ? makeNanchangStar()
+    : id === 'bayi-square' ? makeBayiTower()
+    : id === 'bayi-museum' ? makeBayiMuseum() : null
+  return model ? finishLandmark(model) : null
 }
 
 export { makeShengjin, makeTengwang }
