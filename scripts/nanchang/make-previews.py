@@ -13,6 +13,7 @@ https://registry.opendata.aws/terrain-tiles/
 """
 from __future__ import annotations
 
+import argparse
 import json
 import math
 import subprocess
@@ -114,6 +115,45 @@ def shade(color, amount):
     return tuple(max(0, min(255, round(c + amount))) for c in color)
 
 
+def landmark_image(faces, project, x, z, ground):
+    # Rasterize the model with a depth buffer. Sorting whole triangles by their
+    # centres creates visible wedges on long roof and facade triangles.
+    width, height = W * SS, H * SS
+    depth = np.full((height, width), -np.inf, dtype=np.float32)
+    rgba = np.zeros((height, width, 4), dtype=np.uint8)
+    for color, vertices in faces:
+        a, b, c = np.array(vertices)
+        normal = np.cross(b - a, c - a)
+        length = np.linalg.norm(normal)
+        if length < 1e-6:
+            continue
+        normal /= length
+        light = max(0, float(normal @ np.array([-.45, .82, .35])))
+        rgb = tuple(round(int(color[i:i + 2], 16) * (.70 + .30 * light)) for i in (0, 2, 4))
+        screen = [project(x + u, z + v, ground + h) for u, h, v in vertices]
+        depths = [SA * u + CA * v + TILT * h for u, h, v in vertices]
+        (ax, ay), (bx, by), (cx, cy) = screen
+        x0 = max(0, math.floor(min(ax, bx, cx)))
+        x1 = min(width, math.ceil(max(ax, bx, cx)))
+        y0 = max(0, math.floor(min(ay, by, cy)))
+        y1 = min(height, math.ceil(max(ay, by, cy)))
+        if x0 >= x1 or y0 >= y1:
+            continue
+        det = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy)
+        if abs(det) < 1e-9:
+            continue
+        yy, xx = np.ogrid[y0:y1, x0:x1]
+        u = ((by - cy) * (xx + .5 - cx) + (cx - bx) * (yy + .5 - cy)) / det
+        v = ((cy - ay) * (xx + .5 - cx) + (ax - cx) * (yy + .5 - cy)) / det
+        w = 1 - u - v
+        d = u * depths[0] + v * depths[1] + w * depths[2]
+        target = depth[y0:y1, x0:x1]
+        visible = (u >= -1e-7) & (v >= -1e-7) & (w >= -1e-7) & (d > target)
+        target[visible] = d[visible]
+        rgba[y0:y1, x0:x1][visible] = (*rgb, 255)
+    return Image.fromarray(rgba)
+
+
 def landmark_triangles():
     # Export the actual local Three.js landmark geometry used by the atlas.
     # Other sites retain their mapped footprints without invented buildings.
@@ -121,9 +161,14 @@ def landmark_triangles():
 import * as T from 'three';
 import { createDetailedLandmark } from './src/views/nanchang/landmarks.js';
 import { LANDMARK_BOUNDS } from './src/views/nanchang/buildings.js';
+import { TENGWANG_MODEL_SCALE } from './src/views/nanchang/landmark-footprints.js';
 const output = {};
-for (const id of ['tengwang','shengjin','nanchang-star','bayi-square','bayi-museum']) {
+for (const id of ['tengwang','shengjin','nanchang-star','bayi-square','bayi-museum','jiangxi-museum','wanshougong']) {
   const root = createDetailedLandmark(id), faces = [];
+  // The atlas uses one scene unit per 10 metres. Convert its model scale
+  // back to metres for the orthographic renderer, including the smaller tower.
+  const sceneScale = ['bayi-museum','jiangxi-museum','wanshougong'].includes(id) ? .1
+    : id === 'shengjin' ? .025 : TENGWANG_MODEL_SCALE;
   root.updateMatrixWorld(true);
   root.traverse(mesh => {
     if (!mesh.isMesh) return;
@@ -133,7 +178,7 @@ for (const id of ['tengwang','shengjin','nanchang-star','bayi-square','bayi-muse
       const vertices=[];
       for (let j=0;j<3;j++) {
         const v=new T.Vector3().fromBufferAttribute(p,ix ? ix.getX(i+j) : i+j).applyMatrix4(mesh.matrixWorld);
-        vertices.push(v.toArray().map(n=>n*(id === 'bayi-museum' ? 1 : id === 'shengjin' ? .25 : .36)));
+        vertices.push(v.toArray().map(n=>n*sceneScale*10));
       }
       faces.push([color,vertices]);
     }
@@ -192,7 +237,9 @@ def render(place, layers, elevation, landmarks, landmark_bounds):
         ground_offset = terrain_height(elevation(x, z)) - base
         py = [(SA * u + CA * v) * TILT - h - ground_offset for u, h, v in vertices]
         x0, x1, y0, y1 = min(px), max(px), min(py), max(py)
-        scale = min(W * SS * .72 / (x1 - x0), H * SS * .78 / (y1 - y0))
+        # The courtyard is small. Leave room for the surrounding street block.
+        fit = .40 if model_id == 'wanshougong' else .72
+        scale = min(W * SS * fit / (x1 - x0), H * SS * .78 / (y1 - y0))
         origin_x = W * SS / 2 - (x0 + x1) / 2 * scale
         origin_y = H * SS / 2 - (y0 + y1) / 2 * scale
     if place["id"] in WIDE:
@@ -288,24 +335,12 @@ def render(place, layers, elevation, landmarks, landmark_bounds):
 
     if model_id in landmarks:
         ground = terrain_height(elevation(x, z))
-        for color, vertices in landmarks[model_id]:
-            a, b, c = np.array(vertices)
-            normal = np.cross(b - a, c - a)
-            length = np.linalg.norm(normal)
-            if length < 1e-6:
-                continue
-            normal /= length
-            light = max(0, float(normal @ np.array([-.45, .82, .35])))
-            rgb = tuple(int(color[i:i + 2], 16) for i in (0, 2, 4))
-            rgb = tuple(round(v * (.70 + .30 * light)) for v in rgb)
-            order = float(SA * (a[0] + b[0] + c[0]) / 3 + CA * (a[2] + b[2] + c[2]) / 3
-                          + (a[1] + b[1] + c[1]) / 3 * .6)
-            points = [project(x + u, z + v, ground + h) for u, h, v in vertices]
-            objects.append((order + ground * .6, "face", (points, rgb)))
+        model = landmark_image(landmarks[model_id], project, x, z, ground)
+        objects.append((ground * .6, "model", model))
 
     for _, kind, item in sorted(objects, key=lambda obj: obj[0]):
-        if kind == "face":
-            poly(*item)
+        if kind == "model":
+            img.paste(item, (0, 0), item)
             continue
         height, p, h = item
         points = list(p.exterior.coords)
@@ -318,10 +353,18 @@ def render(place, layers, elevation, landmarks, landmark_bounds):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--only", nargs="+", help="Render only the specified place IDs")
+    args = parser.parse_args()
     OUT.mkdir(parents=True, exist_ok=True)
     command = ["node", "--input-type=module", "-e",
                "import {places} from './src/views/nanchang/places.js'; console.log(JSON.stringify(places))"]
     places = json.loads(subprocess.check_output(command, cwd=ROOT, encoding="utf8"))
+    if args.only:
+        unknown = set(args.only) - {place["id"] for place in places}
+        if unknown:
+            parser.error(f"Unknown place IDs: {', '.join(sorted(unknown))}")
+        places = [place for place in places if place["id"] in args.only]
     city = read("city.json")
     layers = {
         "land": Layer(read("landuse.json"), "polygon"),
