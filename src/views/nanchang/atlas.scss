@@ -565,3 +565,17 @@
 
   button { border: 0; background: transparent; color: inherit; cursor: pointer; font-size: 18px; }
 }
+
+// Keep the map controls in the visible area beside the sidebar on tablets.
+@media (min-width: 521px) and (max-width: 820px) and (min-height: 536px) {
+  .nanchang-map { --atlas-inset: 330px; }
+}
+
+@media (max-width: 520px) {
+  .nanchang-panel.has-selection:not(.folded) {
+    top: auto;
+    bottom: 125px;
+    max-height: min(43dvh, 340px);
+    width: min(340px, calc(100vw - 20px));
+  }
+}

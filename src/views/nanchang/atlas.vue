@@ -874,7 +874,7 @@ function animate() {
     blockLayer.root.visible = blockLayer.root.visible && layers.value.blocks
   }
   updateDistrictLabels()
-  const left = !collapsed.value && (host.value?.clientWidth || 0) > 820 ? 330 : 0
+  const left = Math.max(0, panelInset(host.value?.clientWidth || 0, host.value?.clientHeight || 0) - 10)
   roadLabels?.update(camera, {
     enabled: !firstPerson.value && layers.value.labels && layers.value.roads,
     distance: viewDistance, inset: left, bottom: 88,
@@ -884,13 +884,18 @@ function animate() {
   renderer.render(scene, camera)
 }
 const clock = new T.Clock()
+function panelInset(width, height) {
+  if (firstPerson.value || collapsed.value || height <= 535 || width <= 520) return 0
+  return width > 820 ? 340 : 330
+}
 function resize() {
   if (!renderer || !host.value) return
   const width = host.value.clientWidth || 1
   const height = host.value.clientHeight || 1
   renderer.setSize(width, height)
-  const inset = !firstPerson.value && !collapsed.value && width > 820 && height > 535 ? 340 : 0
-  camera.setViewOffset(width, height, -inset / 2, 28, width, height)
+  const inset = panelInset(width, height)
+  const sheetOffset = width <= 520 && !firstPerson.value && !collapsed.value && (selected.value || focusedRoad.value) ? height * .18 : 0
+  camera.setViewOffset(width, height, -inset / 2, 28 + sheetOffset, width, height)
   camera.updateProjectionMatrix()
   if (homeView) frameCity(width, height, inset)
 }
@@ -905,6 +910,7 @@ function frameCity(width, height, inset) {
 }
 watch(collapsed, () => resize())
 watch(firstPerson, () => resize())
+watch(focusedRoad, () => { if ((host.value?.clientWidth || 0) <= 520) resize() })
 watch(choosing, value => walkController?.pause(value))
 function stopCameraMotion() {
   clearInterval(tourTimer)
@@ -1041,8 +1047,10 @@ function showPlace(place, keepMotion = false) {
   if (firstPerson.value) return
   orbit.target.set(place.x, cityHeight(place.x, place.z) + 2, place.z)
   const direction = new T.Vector3(.86, .62, .86).normalize()
-  const viewpoint = new T.Vector3(place.x, cityHeight(place.x, place.z), place.z).addScaledVector(direction, 42)
-  viewpoint.y = cityHeight(viewpoint.x, viewpoint.z) + 24
+  const distance = place.id === 'wanshougong' ? 14 : place.id === 'jiangxi-museum' ? 24 : 42
+  const height = place.id === 'wanshougong' ? 8.5 : place.id === 'jiangxi-museum' ? 14 : 24
+  const viewpoint = new T.Vector3(place.x, cityHeight(place.x, place.z), place.z).addScaledVector(direction, distance)
+  viewpoint.y = cityHeight(viewpoint.x, viewpoint.z) + height
   camera.position.copy(viewpoint)
   orbit.update()
   // 景点近景切到更高分辨率瓦片，避免整市低级别影像在近处被放大。
@@ -1120,6 +1128,7 @@ watch(selected, place => {
   }
   if (place) ensureSelectedLabel(place)
   else if (selectedLabel) selectedLabel.hidden = true
+  if ((host.value?.clientWidth || 0) <= 520) resize()
 }, { flush: 'sync' })
 function focusScenicStop(stop) {
   if (!selected.value || !orbit || !camera) return
@@ -1143,7 +1152,7 @@ function updateDistrictLabels() {
   const closeVisible = !firstPerson.value && layers.value.labels && camera.position.distanceTo(orbit.target) <= 2600
   const width = host.value?.clientWidth || 1
   const height = host.value?.clientHeight || 1
-  const left = !collapsed.value && width > 820 && height > 535 ? 330 : 0
+  const left = Math.max(0, panelInset(width, height) - 10)
   const point = new T.Vector3()
   if (selectedLabel && selected.value && closeVisible) {
     const labelHeight = ['tengwang', 'shengjin'].includes(selected.value.id) ? 5 : 1.5
@@ -1377,7 +1386,7 @@ onBeforeUnmount(() => {
       <small v-else-if="amapError">{{ amapError }}</small>
       <small v-else>高德与卫星为可选参考底图。</small>
     </aside>
-    <aside v-if="!firstPerson && !loading && !error" class="nanchang-panel glass" :class="{ folded: collapsed }">
+    <aside v-if="!firstPerson && !loading && !error" class="nanchang-panel glass" :class="{ folded: collapsed, 'has-selection': selected || focusedRoad }">
       <button v-if="collapsed" class="panel-fold" @click="collapsed = false">展开南昌三维地图</button>
       <div v-if="!collapsed && selected" class="nc-guide">
         <button class="nc-guide-back" @click="selected = null"><ArrowLeft/>返回南昌地图</button>
