@@ -1,0 +1,58 @@
+.nanchang-walk {
+  position: absolute; inset: 0; z-index: 8; pointer-events: none; color: #f9fffd; user-select: none;
+  > * { position: absolute; pointer-events: auto }
+  a, button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; font-weight: 500; white-space: nowrap; cursor: pointer; text-decoration: none }
+  button:hover, a:hover { color: #96f6dd }
+  svg { width: 17px; height: 17px }
+  .nc-walk-glass { background: #102c31e8; box-shadow: 0 3px 16px #102c312b, inset 0 0 0 1px #ecfffa26; border: 0; border-radius: 13px; backdrop-filter: blur(12px); color: #f9fffd }
+  .nc-walk-place, .nc-walk-actions, .nc-walk-switch, .nc-walk-options, .nc-walk-stops { display: flex; align-items: center; gap: 8px }
+  .nc-walk-place { top: 21px; left: 24px; gap: 14px }
+  .nc-walk-map { position: relative; width: 125px; height: 125px; overflow: hidden; background: #143239e8; border: 3px solid #fff9; border-radius: 50%; box-shadow: 0 3px 18px #17373b54; cursor: pointer }
+  .nc-walk-map span, .nc-walk-map canvas { position: absolute; inset: 0; width: 100%; height: 100% }
+  .nc-walk-map b { position: absolute; inset: 5px 0 auto; color: #fff; font-size: 11px; text-shadow: 0 1px 3px #102f29 }
+  .nc-walk-map i { position: absolute; left: 50%; top: 50%; width: 15px; height: 18px; background: #0068e7; clip-path: polygon(50% 0, 100% 100%, 50% 76%, 0 100%) }
+  .nc-walk-address { display: grid; gap: 3px; justify-content: start; padding: 13px 17px; text-align: left }
+  .nc-walk-address strong { display: flex; align-items: center; gap: 9px; color: #f9fffd; font-size: 17px }
+  .nc-walk-address strong b { max-width: 40vw; overflow: hidden; text-overflow: ellipsis }
+  .nc-walk-address span { color: #d9f8eb; font-size: 13px }
+  .nc-walk-address small { color: #bed3d1 }
+  .nc-walk-actions { top: 24px; right: 24px }
+  .nc-walk-actions button, .nc-walk-switch button { height: 42px; padding: 0 15px }
+  .nc-walk-pad { bottom: 43px; left: 44px; display: grid; width: 122px; height: 122px; place-items: center; border: 1px solid #fffc; border-radius: 50%; background: radial-gradient(circle, #19383e77 55%, #26434e66 56%, #132d3399); box-shadow: 0 2px 12px #182c3d33; cursor: move; touch-action: none }
+  .nc-walk-pad i { display: grid; width: 47px; height: 47px; place-items: center; border-radius: 50%; background: #f8fffc; color: #165647; box-shadow: 0 2px 8px #0c2a2955 }
+  .nc-walk-switch { right: 24px; bottom: 90px; flex-direction: column; align-items: flex-end }
+  .nc-walk-switch button:first-child { width: 44px; padding: 4px }
+  .nc-walk-switch img { width: 33px; height: 33px; border-radius: 50%; object-fit: cover }
+  .nc-walk-stops, .nc-walk-options { bottom: 29px; gap: 2px; padding: 5px }
+  .nc-walk-stops { left: 50%; max-width: calc(100% - 440px); overflow: auto; transform: translateX(-50%); scrollbar-width: none }
+  .nc-walk-stops button, .nc-walk-options button, .nc-walk-options a { height: 36px; padding: 0 15px; border-radius: 9px; font-size: 13px }
+  .nc-walk-options { right: 24px }
+  .nc-walk-options button, .nc-walk-options a { width: 36px; padding: 0 }
+  [aria-pressed='true'] { background: #d9f1e8; color: #0e5548 !important; box-shadow: none }
+  .nc-walk-hint { bottom: 91px; left: 50%; padding: 7px 16px; transform: translateX(-50%); border-radius: 20px; background: #112b2eac; color: #f9fffd; font-size: 13px; white-space: nowrap; pointer-events: none }
+  .nc-walk-more { top: 158px; left: 25px; width: 280px; max-height: calc(100% - 190px); overflow: auto; padding: 18px 20px; color: #f9fffd }
+  .nc-walk-more > button:first-child { float: right; border: 0; background: transparent }
+  .nc-walk-more h3 { display: flex; align-items: center; gap: 9px; color: #f9fffd; font-size: 16px }
+  .nc-walk-more p { margin: 12px 0; color: #e1edea; font-size: 13px; line-height: 1.85 }
+  .nc-walk-more button:not(:first-child), .nc-walk-more a { display: flex; width: 100%; justify-content: start; padding: 9px 0; border: 0; background: transparent; color: #d9f8eb; text-decoration: none }
+  .nc-walk-more small { display: block; margin-top: 9px; color: #bed3d1; line-height: 1.7 }
+  @media (max-width: 920px), (max-height: 535px) {
+    .nc-walk-place { top: 12px; left: 12px; gap: 7px }
+    .nc-walk-map { width: 79px; height: 79px; border-width: 2px }
+    .nc-walk-address { gap: 1px; padding: 9px 11px }
+    .nc-walk-address strong { gap: 3px; font-size: 14px }
+    .nc-walk-address span, .nc-walk-address small { max-width: calc(100vw - 225px); overflow: hidden; text-overflow: ellipsis; font-size: 11px }
+    .nc-walk-actions { top: 12px; right: 12px; gap: 5px }
+    .nc-walk-actions button { height: 37px; padding: 0 11px }
+    .nc-walk-actions span { display: none }
+    .nc-walk-stops { bottom: 13px; max-width: calc(100% - 20px) }
+    .nc-walk-stops button { padding: 0 11px }
+    .nc-walk-options { right: 12px; bottom: 72px }
+    .nc-walk-switch { right: 12px; bottom: 124px; gap: 5px }
+    .nc-walk-switch button { height: 37px; padding: 0 10px; font-size: 12px }
+    .nc-walk-switch img { width: 29px; height: 29px }
+    .nc-walk-hint { top: 110px; bottom: auto; font-size: 11px }
+    .nc-walk-pad { bottom: 80px; left: 21px; width: 99px; height: 99px }
+    .nc-walk-more { top: 102px; left: 12px; max-height: calc(100% - 120px) }
+  }
+}

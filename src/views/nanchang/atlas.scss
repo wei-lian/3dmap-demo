@@ -469,3 +469,80 @@
   outline: 2px solid #177361;
   outline-offset: 1px;
 }
+
+.nanchang-map {
+  --ink: #1e3837;
+  --main: #126658;
+  --light: #e4f0e9;
+}
+.nanchang-map.is-night { background: #263954; }
+.nanchang-map .nc-district-tools [aria-pressed=true]:hover,
+.nanchang-map .nc-camera-tools [aria-pressed=true]:hover { color: white; background: #126658; }
+.nanchang-header__actions button, .nc-launch button, .nc-guide button, .nc-guide a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+}
+.nanchang-header__actions svg, .nc-launch svg, .nc-guide svg { width: 17px; height: 17px; }
+.nc-launch {
+  position: absolute;
+  z-index: 3;
+  top: 72px;
+  right: 24px;
+  display: flex;
+  gap: 3px;
+  padding: 5px;
+}
+.nc-launch button, .nc-guide-back {
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #254642;
+  cursor: pointer;
+  font: 500 13px/1.4 "Microsoft YaHei", sans-serif;
+}
+.nc-launch button { height: 35px; padding: 0 12px; }
+.nc-launch button:hover, .nc-guide-back:hover { background: var(--light); }
+.nc-launch img { width: 27px; height: 27px; border-radius: 50%; object-fit: cover; }
+.nc-launch button:last-child, .nc-guide .detail-walk { color: white; background: var(--main); }
+.nc-guide { flex: 1; min-height: 0; overflow: auto; color: #345e52; }
+.nc-guide-back { justify-content: flex-start !important; padding: 9px 4px; }
+.nc-guide > small { display: block; margin-top: 20px; color: #678e80; font-size: 12px; }
+.nc-guide h2 { margin: 5px 0 12px; color: #174f45; font-size: 23px; }
+.nc-guide h3 { margin: 19px 0 8px; color: #245c50; font-size: 15px; }
+.nc-guide p { font-size: 13px; line-height: 1.7; }
+.nc-guide .detail-pano-mode { display: flex; box-sizing: border-box; text-decoration: none; }
+.nc-guide .detail-note { color: #688d80; font-size: 11px; }
+.nanchang-map .atlas-layer-pop { top: 72px; }
+@media (max-width: 820px), (max-height: 535px) {
+  .nc-launch { top: 58px; right: 12px; }
+}
+@media (max-width: 520px) {
+  .nanchang-header { top: 10px; bottom: auto; left: auto; right: 10px; }
+  .nc-launch { top: auto; bottom: 128px; right: 10px; }
+  .nanchang-map .atlas-layer-pop { top: 55px; bottom: auto; }
+}
+.nc-scenic-stops {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin: 8px 0 12px;
+
+  button {
+    border: 1px solid #bed2c8;
+    border-radius: 8px;
+    background: #edf4ed;
+    color: #24584c;
+    padding: 8px 5px;
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+
+    &[aria-pressed="true"] {
+      background: #176a58;
+      color: white;
+      border-color: #176a58;
+    }
+  }
+}

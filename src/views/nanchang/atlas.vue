@@ -1,15 +1,21 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import { ArrowLeft, ArrowUpRight, Focus, Footprints, Layers, Moon, Sun } from 'lucide-vue-next'
 import * as T from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
-import { PointerLockControls } from 'three/examples/jsm/controls/PointerLockControls.js'
-import { city, project, nanchangPlaces, nanchangRoads, nanchangDistricts, panoramas, panoramaSources, verifiedPanoramaScenes } from './places.js'
+import { city, project, nanchangPlaces, nanchangRoads, nanchangDistricts } from './places.js'
+import { scenicStops } from './scenic-stops.js'
+import { clipCityUnderStreet, createStreetWindow } from './street-window.js'
+import { activityOnPaths } from '../city-life/site-activity.js'
 import { loadAmapTexture } from './amap-tiles.js'
 import { osmRoads } from './osm-roads.js'
 import { peripheralRoads } from './peripheral-roads.js'
 import { createBuildings } from './buildings.js'
+import { createBlocks } from './blocks.js'
 import { createDetailedLandmark, DETAILED_LANDMARK_IDS } from './landmarks.js'
+import { TENGWANG_MODEL_SCALE } from './landmark-footprints.js'
+import { clipTengwangRoads } from './landmark-road-mask.js'
 import { landmarkObstacles, landmarkGreenExclusion, insideLandmarkObstacles, chooseWalkSpawn } from './landmark-collision.js'
 import { createGreenTrees } from './green-trees.js'
 import { shadeTerrain, terrainEdge } from './terrain-edge.js'
@@ -17,6 +23,13 @@ import { overviewFrame } from './overview-frame.js'
 import { createLocalTerrainLayer } from './local-terrain.js'
 import { createTerrainSampler } from './terrain-sampler.js'
 import { loadNanchangElevation } from '../../../scripts/nanchang/elevation-reader.js'
+import { createNanchangWalk } from './walk.js'
+import { createWalkSurface, nearestWalkStreet } from './walk-surface.js'
+import AtlasControls from './atlas-controls.vue'
+import WalkHud from './walk-hud.vue'
+import { createRoadLabels } from './road-labels.js'
+import { selectedLook, personFor } from '../campus/people/roster.js'
+import { portrait } from '../campus/people/sources.js'
 import boundaryGeo from './nanchang-boundary.json'
 import './atlas.scss'
 
@@ -26,12 +39,23 @@ const layersOpen = ref(false)
 const host = ref()
 const mapOverlay = ref()
 const selected = ref(null)
+const activeScenicStop = shallowRef(null)
+const selectedScenicStops = computed(() => scenicStops[selected.value?.id] || [])
 const hasDetailedModel = computed(() => !!selected.value &&
   (DETAILED_LANDMARK_IDS.includes(selected.value.id) || selected.value.id === 'wangteng-park'))
 const query = ref('')
 const firstPerson = ref(false)
-const referenceScenes = [...new Map(Object.entries(verifiedPanoramaScenes)
-  .map(([placeId, scene]) => [scene.href, { ...scene, placeId }])).values()]
+const walkState = ref(null)
+const CharacterStudio = defineAsyncComponent(() => import('../campus/people/character-studio.vue'))
+const walkLook = ref(selectedLook())
+const choosing = ref(false)
+const walkHud = ref()
+const day = ref(true)
+const activeDistrict = ref('')
+const focusedRoad = ref(null)
+const panning = ref(false)
+const cameraMode = ref('')
+const playing = ref(true)
 // 三维地形作为总览默认底图，高德与卫星图层按需叠加参照。
 const amapStyle = ref(7)
 const amapLoading = ref(false)
@@ -46,9 +70,25 @@ const filteredPlaces = computed(() => {
   const q = query.value.trim()
   return q ? nanchangPlaces.filter(place => `${place.name}${place.category}${place.description}`.includes(q)) : nanchangPlaces
 })
+// 搜索复用地图上的公开道路中心线，定位点落在对应路段上。
+const searchableRoads = shallowRef([...nanchangRoads])
+function indexSurfaceRoads(names) {
+  const roads = new Map()
+  for (const [name, kind, path] of names || []) {
+    if (!name || /隧道|铁路/.test(name) || kind > 7 || path.length < 4) continue
+    let length = 0
+    for (let i = 2; i + 1 < path.length; i += 2) length += Math.hypot(path[i] - path[i - 2], path[i + 1] - path[i - 1])
+    if (length <= (roads.get(name)?.length || 0)) continue
+    const i = Math.max(0, Math.floor((path.length - 2) / 4) * 2)
+    roads.set(name, { id: `surface-${name}`, name, area: '公开道路中心线',
+      x: (path[i] + path[i + 2]) * .05, z: (path[i + 1] + path[i + 3]) * .05, length })
+  }
+  for (const road of nanchangRoads) if (!roads.has(road.name) && !/隧道/.test(road.name)) roads.set(road.name, road)
+  searchableRoads.value = [...roads.values()]
+}
 const filteredRoads = computed(() => {
   const q = query.value.trim()
-  const list = q ? nanchangRoads.filter(road => `${road.name}${road.area}`.includes(q)) : nanchangRoads.slice(0, 8)
+  const list = q ? searchableRoads.value.filter(road => `${road.name}${road.area}`.includes(q)).slice(0, 60) : nanchangRoads.slice(0, 8)
   return list
 })
 // 景区缩略图来自本地地形与道路数据，供列表定位使用。
@@ -56,9 +96,13 @@ function placePreview(place) {
   return `/nanchang/previews/${place.id}.webp`
 }
 
-let renderer, scene, camera, orbit, pointer, raf, raycaster, pointerDown, disposed = false
-let landmarkRoot, markerRoot, roadsRoot, baseRoot, waterRoot, amapRoot, amapMesh, terrainMesh
+let renderer, scene, camera, orbit, walkController, raf, raycaster, pointerDown, hemi, sun, disposed = false
+let landmarkRoot, roadsRoot, baseRoot, waterRoot, amapRoot, amapMesh, terrainMesh
 let buildingLayer
+let blockLayer
+let streetWindow
+let scenicActivity
+let cityDataPromise, walkSurface
 let greenTrees
 let localTerrain
 let elevationSample = null
@@ -68,6 +112,9 @@ let surfaceGeometry = null
 let districtLabels = []
 let siteLabels = []
 let selectedLabel = null
+let tourTimer = null
+let orbitSpin = false
+let roadLabels
 let homeView = true
 const districtLabelOffsets = {
   '东湖区': [38, -28], '西湖区': [-48, 26], '青云谱区': [45, 36], '青山湖区': [72, -18],
@@ -78,6 +125,7 @@ const interactive = []
 const landmarkCollisionBoxes = []
 const landmarkGreenExclusions = []
 const walkSky = new T.Color(0xbcdce5)
+const nightSky = new T.Color(0x263954)
 
 function labelSprite(text, color = '#e7f6ef') {
   const canvas = document.createElement('canvas')
@@ -537,12 +585,11 @@ async function loadNanchangBuildingLayer() {
         if (!response.ok) throw new Error(`南昌建筑数据 ${response.status}`)
         return response.json()
       }),
-      fetch('/nanchang/city.json').then(response => {
-        if (!response.ok) throw new Error(`南昌建筑边界 ${response.status}`)
-        return response.json()
-      })
+      loadCityData()
     ])
+    if (disposed || !scene) return
     buildingLayer = createBuildings(rows, cityData, cityHeight, nanchangPlaces)
+    if (streetWindow) clipCityUnderStreet(buildingLayer.root, streetWindow.uniform)
     buildingLayer.root.visible = layers.value.blocks
     scene.add(buildingLayer.root)
   } catch (cause) {
@@ -550,28 +597,61 @@ async function loadNanchangBuildingLayer() {
   }
 }
 
+function loadCityData() {
+  if (!cityDataPromise) cityDataPromise = fetch('/nanchang/city.json').then(response => {
+    if (!response.ok) throw new Error(`南昌市域数据 ${response.status}`)
+    return response.json()
+  }).then(data => {
+    if (!disposed) {
+      walkSurface = createWalkSurface(data)
+      roadLabels?.setSurfaceNames(data.names)
+      indexSurfaceRoads(data.names)
+    }
+    return data
+  }).catch(cause => { cityDataPromise = null; throw cause })
+  return cityDataPromise
+}
+
+// 示意街坊单独加载，失败时仍保留公开建筑轮廓。
+async function loadNanchangBlocks() {
+  try {
+    const response = await fetch('/nanchang/blocks.bin')
+    if (!response.ok) throw new Error(`南昌街坊数据 ${response.status}`)
+    const buffer = await response.arrayBuffer()
+    if (disposed || !scene) return
+    blockLayer = createBlocks(buffer, cityHeight, nanchangPlaces)
+    if (streetWindow) clipCityUnderStreet({ traverse: visit => {
+      blockLayer.root.traverse(visit)
+      for (const material of blockLayer.materials || []) visit({ material })
+    } }, streetWindow.uniform)
+    blockLayer.root.visible = false
+    scene.add(blockLayer.root)
+  } catch (cause) {
+    console.warn('南昌示意街坊暂时不可用', cause)
+  }
+}
+
 // OSM 中心线补足市域道路骨架。主街保留现有展示样式，中心线用于把城市边界内的
 // 真实弯道、立交和外围连接道路补到总览层，几何仍属于公开参考数据。
-function makeOsmRoadNetwork() {
+function makeSurfaceRoadNetwork(data) {
   const groups = new Map([
-    [1, { positions: [], indices: [], color: 0xd38e75, width: 3.2 }],
-    [2, { positions: [], indices: [], color: 0xe0ad88, width: 2.4 }],
-    [3, { positions: [], indices: [], color: 0xe8c59b, width: 1.5 }],
-    [4, { positions: [], indices: [], color: 0xd8c8a8, width: .8 }]
+    [1, { positions: [], indices: [], color: 0xd38e75, width: 2.4 }],
+    [2, { positions: [], indices: [], color: 0xe0ad88, width: 1.6 }],
+    [3, { positions: [], indices: [], color: 0xe8c59b, width: 1.1 }],
+    [4, { positions: [], indices: [], color: 0xd8c8a8, width: .7 }]
   ])
-  for (const way of [...osmRoads, ...peripheralRoads]) {
-    const rank = way.highway === 'motorway' || way.highway === 'trunk' || way.highway === 'primary' ? 1 : way.highway === 'secondary' ? 2 : way.highway === 'tertiary' ? 3 : 4
+  // The compiled surface network excludes tunnels and underground layers.
+  for (const [kind, path] of data.roads || []) {
+    if (kind === 8) continue
+    const rank = kind <= 2 ? 1 : kind === 3 ? 2 : kind === 4 ? 3 : 4
     const target = groups.get(rank)
     if (!target) continue
-    for (let i = 1; i < way.points.length; i++) {
-      const [lonA, latA] = way.points[i - 1], [lonB, latB] = way.points[i]
-      const [ax0, az0] = project({ lon: lonA, lat: latA }), [bx0, bz0] = project({ lon: lonB, lat: latB })
-      const ax = ax0 * 100, az = az0 * 100, bx = bx0 * 100, bz = bz0 * 100
-      if (!pointInsideCity((ax + bx) / 2, (az + bz) / 2)) continue
+    for (let i = 2; i + 1 < path.length; i += 2) {
+      const ax = path[i - 2] * .1, az = path[i - 1] * .1, bx = path[i] * .1, bz = path[i + 1] * .1
       const dx = bx - ax, dz = bz - az, length = Math.hypot(dx, dz)
-      if (length < 2) continue
+      if (length < .1) continue
       const nx = -dz / length * target.width / 2, nz = dx / length * target.width / 2
-      const yA = cityHeight(ax, az) + .5, yB = cityHeight(bx, bz) + .5
+      const yA = cityHeight(ax, az) + .025, yB = cityHeight(bx, bz) + .025
       const base = target.positions.length / 3
       target.positions.push(ax + nx, yA, az + nz, ax - nx, yA, az - nz, bx - nx, yB, bz - nz, bx + nx, yB, bz + nz)
       target.indices.push(base, base + 1, base + 2, base, base + 2, base + 3)
@@ -585,11 +665,12 @@ function makeOsmRoadNetwork() {
     geometry.setAttribute('position', new T.Float32BufferAttribute(group.positions, 3))
     geometry.setIndex(group.indices)
     geometry.computeVertexNormals()
-    const mesh = new T.Mesh(geometry, material(group.color, { roughness: .9, transparent: true, opacity: .84, depthWrite: false }))
+    const mesh = new T.Mesh(geometry, material(group.color, { roughness: .9, transparent: true, opacity: .84,
+      depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }))
     mesh.receiveShadow = true
     root.add(mesh)
   }
-  return root
+  return clipTengwangRoads(root, { sceneUnits: true })
 }
 
 function makeLandmark(place) {
@@ -600,7 +681,7 @@ function makeLandmark(place) {
   const detail = place.id === 'wangteng-park' ? null : createDetailedLandmark(place.id)
   if (detail) {
     // Local models are authored in metres. The city uses one unit per 10 m.
-    const scale = place.id === 'bayi-museum' ? .1 : place.id === 'shengjin' ? .025 : .036
+    const scale = place.id === 'bayi-museum' ? .1 : place.id === 'shengjin' ? .025 : TENGWANG_MODEL_SCALE
     detail.scale.setScalar(scale)
     group.add(detail)
     landmarkCollisionBoxes.push(...landmarkObstacles(group, group.position.y))
@@ -634,7 +715,9 @@ async function addCity() {
   } catch (cause) {
     console.warn('南昌 DEM 三角网暂时不可用，使用规则网格', cause)
   }
+  if (disposed || !host.value) return
   scene = new T.Scene()
+  streetWindow = createStreetWindow(scene, cityHeight, loadCityData)
   // Transparent background lets the map sit on the same paper as its controls.
   scene.background = null
   // The city scene spans more than ten kilometres. A near plane of 0.1 makes
@@ -658,24 +741,12 @@ async function addCity() {
   orbit.enableDamping = true
   orbit.dampingFactor = .07
   orbit.maxPolarAngle = 1.27
-  orbit.minDistance = 90
+  orbit.minDistance = 1.5
   orbit.maxDistance = 60000
-  orbit.addEventListener('start', () => { homeView = false })
-  pointer = new PointerLockControls(camera, renderer.domElement)
-  pointer.addEventListener('lock', () => {
-    if (!firstPerson.value) { pointer.unlock(); return }
-    orbit.enabled = false
-  })
-  pointer.addEventListener('unlock', () => {
-    if (!firstPerson.value) return
-    firstPerson.value = false
-    orbit.enabled = true
-    setLabelsVisible(layers.value.labels)
-    if (selected.value) showPlace(selected.value)
-  })
+  orbit.addEventListener('start', () => { homeView = false; stopCameraMotion(); activeDistrict.value = '' })
   raycaster = new T.Raycaster()
-  const hemi = new T.HemisphereLight(0xf8fff7, 0x557c78, 2.7)
-  const sun = new T.DirectionalLight(0xfff0cf, 4.2)
+  hemi = new T.HemisphereLight(0xf8fff7, 0x557c78, 2.7)
+  sun = new T.DirectionalLight(0xfff0cf, 4.2)
   sun.castShadow = true
   sun.shadow.mapSize.set(2048, 2048)
   sun.shadow.camera.left = -6000
@@ -686,6 +757,7 @@ async function addCity() {
   scene.add(hemi, sun)
   addCityBase()
   greenTrees = createGreenTrees(cityHeight)
+  clipCityUnderStreet(greenTrees.root, streetWindow.uniform)
   scene.add(greenTrees.root)
   greenTrees.load()
   amapRoot = new T.Group()
@@ -693,26 +765,17 @@ async function addCity() {
   // 高德影像是可选参照层。首屏不请求它，让地形和建筑先完成可见的三维总览，
   // 用户点击“高德”或“卫星”后再加载瓦片。
   roadsRoot = new T.Group()
-  roadsRoot.add(makeOsmRoadNetwork())
   scene.add(roadsRoot)
+  loadCityData().then(data => {
+    if (!disposed && roadsRoot) roadsRoot.add(makeSurfaceRoadNetwork(data))
+  }).catch(cause => console.warn('南昌地面道路暂不可用', cause))
   // 公开建筑轮廓由 buildings.js 统一构建，并按视距切换远近 LOD。
   loadNanchangBuildingLayer()
+  loadNanchangBlocks()
   landmarkRoot = new T.Group()
-  markerRoot = new T.Group()
   for (const place of nanchangPlaces) landmarkRoot.add(makeLandmark(place))
-  for (const district of nanchangDistricts) {
-    const marker = labelSprite(district.name, '#2d6657')
-    marker.scale.set(320, 74, 1)
-    marker.position.set(district.x, cityHeight(district.x, district.z) + 28, district.z)
-    markerRoot.add(marker)
-  }
-  for (const road of nanchangRoads) {
-    const marker = labelSprite(road.name, '#2e6c5b')
-    marker.scale.set(180, 44, 1)
-    marker.position.set(road.x, cityHeight(road.x, road.z) + 14, road.z)
-    markerRoot.add(marker)
-  }
-  scene.add(landmarkRoot, markerRoot)
+  scene.add(landmarkRoot)
+  roadLabels = createRoadLabels(mapOverlay.value, cityHeight)
   districtLabels = nanchangDistricts.map(district => {
     const label = document.createElement('span')
     label.textContent = district.name
@@ -734,15 +797,13 @@ async function addCity() {
   loading.value = false
   renderer.domElement.addEventListener('pointerdown', rememberPointer)
   renderer.domElement.addEventListener('pointerup', pickPlace)
-  renderer.domElement.addEventListener('pointermove', fallbackLook)
   window.addEventListener('resize', resize)
-  window.addEventListener('keydown', keydown)
   animate()
 }
 
 function rememberPointer(event) { pointerDown = { x: event.clientX, y: event.clientY } }
 function pickPlace(event) {
-  if (firstPerson.value || !pointerDown || Math.hypot(event.clientX - pointerDown.x, event.clientY - pointerDown.y) > 6) return
+  if (!layers.value.landmarks || firstPerson.value || !pointerDown || Math.hypot(event.clientX - pointerDown.x, event.clientY - pointerDown.y) > 6) return
   const rect = renderer.domElement.getBoundingClientRect()
   const coords = new T.Vector2((event.clientX - rect.left) / rect.width * 2 - 1, -(event.clientY - rect.top) / rect.height * 2 + 1)
   raycaster.setFromCamera(coords, camera)
@@ -750,60 +811,39 @@ function pickPlace(event) {
   if (!hit) return
   let node = hit.object
   while (node && !node.userData.place) node = node.parent
-  if (node?.userData.place) selected.value = node.userData.place
+  if (node?.userData.place) showPlace(node.userData.place)
 }
 
-const keys = new Set()
-function keydown(event) {
-  if (!firstPerson.value) return
-  if (event.code === 'Escape') {
-    exitFirstPerson()
-    return
-  }
-  if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.code)) {
-    keys.add(event.code)
-    event.preventDefault()
-  }
-}
-function keyup(event) { keys.delete(event.code) }
-function fallbackLook(event) {
-  if (!firstPerson.value || pointer?.isLocked) return
-  camera.rotation.y -= (event.movementX || 0) * .0022
-  camera.rotation.x = T.MathUtils.clamp(camera.rotation.x - (event.movementY || 0) * .0017, -Math.PI / 2.25, Math.PI / 2.25)
-}
 function animate() {
   if (disposed) return
   raf = requestAnimationFrame(animate)
   const dt = Math.min(.05, clock.getDelta())
   if (firstPerson.value) {
-    const speed = .18 * dt
-    const previousX = camera.position.x, previousZ = camera.position.z
-    if (keys.has('KeyW') || keys.has('ArrowUp')) pointer.moveForward(speed)
-    if (keys.has('KeyS') || keys.has('ArrowDown')) pointer.moveForward(-speed)
-    if (keys.has('KeyA') || keys.has('ArrowLeft')) pointer.moveRight(-speed)
-    if (keys.has('KeyD') || keys.has('ArrowRight')) pointer.moveRight(speed)
-    // 建筑层异步到达后仍使用同一套公开轮廓做轻量碰撞，避免第一视角穿入楼体。
-    if (buildingLayer?.blocked?.(camera.position.x, camera.position.z, .02)
-      || insideLandmarkObstacles(landmarkCollisionBoxes, camera.position.x, camera.position.z)) {
-      camera.position.x = previousX
-      camera.position.z = previousZ
-    }
-    camera.position.y = cityHeight(camera.position.x, camera.position.z) + .17
-    camera.position.x = T.MathUtils.clamp(camera.position.x, -4800, 7000)
-    camera.position.z = T.MathUtils.clamp(camera.position.z, -5300, 6100)
+    walkController?.update(dt)
   } else {
     orbit.update()
-    markerRoot.quaternion.copy(camera.quaternion)
+    if (orbitSpin && playing.value) {
+      const offset = camera.position.clone().sub(orbit.target)
+      offset.applyAxisAngle(new T.Vector3(0, 1, 0), dt * .22)
+      camera.position.copy(orbit.target).add(offset)
+      orbit.update()
+    }
   }
   const overviewLabels = !firstPerson.value && layers.value.labels && camera.position.distanceTo(orbit.target) > 2600
-  if (markerRoot) markerRoot.visible = false
   if (landmarkRoot) {
-    landmarkRoot.visible = layers.value.landmarks && camera.position.distanceTo(orbit.target) < 1800
+    landmarkRoot.visible = layers.value.landmarks
     landmarkRoot.traverse(node => { if (node.isSprite) node.visible = false })
   }
   if (!overviewLabels) districtLabels.forEach(label => { label.hidden = true })
   // 总览隐藏建筑，街区和漫游显示公开轮廓并按网格裁剪。
-  const viewDistance = camera.position.distanceTo(orbit.target)
+  const viewDistance = firstPerson.value ? 0 : camera.position.distanceTo(orbit.target)
+  if (scenicActivity) {
+    scenicActivity.root.visible = viewDistance < 90
+    if (viewDistance < 90) scenicActivity.update(performance.now() / 1000, !playing.value)
+  }
+  streetWindow?.update(firstPerson.value ? camera.position.x : orbit.target.x,
+    firstPerson.value ? camera.position.z : orbit.target.z, viewDistance,
+    focusedRoad.value?.name || selected.value?.walkStreet?.name || '', layers.value, playing.value)
   if (greenTrees) {
     greenTrees.root.visible = layers.value.base && !layers.value.amap
     if (greenTrees.root.visible) greenTrees.update(
@@ -823,11 +863,23 @@ function animate() {
   const near = firstPerson.value ? .015 : Math.max(.015, Math.min(5, viewDistance * .00055))
   if (camera.near !== near) { camera.near = near; camera.updateProjectionMatrix() }
   if (buildingLayer) {
-    buildingLayer.update(camera.position.x, camera.position.z, viewDistance, firstPerson.value)
-    buildingLayer.root.visible = layers.value.blocks && (firstPerson.value || viewDistance < 950)
+    buildingLayer.update(firstPerson.value ? camera.position.x : orbit.target.x,
+      firstPerson.value ? camera.position.z : orbit.target.z, viewDistance, firstPerson.value)
+    buildingLayer.root.visible = layers.value.blocks
+  }
+  if (blockLayer) {
+    blockLayer.update(firstPerson.value ? camera.position.x : orbit.target.x,
+      firstPerson.value ? camera.position.z : orbit.target.z, viewDistance, firstPerson.value)
+    blockLayer.root.visible = blockLayer.root.visible && layers.value.blocks
   }
   updateDistrictLabels()
-  scene.background = firstPerson.value ? walkSky : null
+  const left = !collapsed.value && (host.value?.clientWidth || 0) > 820 ? 330 : 0
+  roadLabels?.update(camera, {
+    enabled: !firstPerson.value && layers.value.labels && layers.value.roads,
+    distance: viewDistance, inset: left, bottom: 88,
+    centerX: orbit.target.x, centerZ: orbit.target.z, occupied: []
+  })
+  scene.background = firstPerson.value ? (day.value ? walkSky : nightSky) : null
   renderer.render(scene, camera)
 }
 const clock = new T.Clock()
@@ -852,10 +904,140 @@ function frameCity(width, height, inset) {
 }
 watch(collapsed, () => resize())
 watch(firstPerson, () => resize())
-function showPlace(place) {
+watch(choosing, value => walkController?.pause(value))
+function stopCameraMotion() {
+  clearInterval(tourTimer)
+  tourTimer = null
+  orbitSpin = false
+  cameraMode.value = ''
+}
+function setCameraView(target, direction, distance = 900) {
+  if (!renderer || !orbit || !camera || loading.value || error.value) return
+  exitFirstPerson()
   homeView = false
+  orbit.target.set(target.x, cityHeight(target.x, target.z) + 2, target.z)
+  const vector = new T.Vector3(...direction).normalize().multiplyScalar(distance)
+  camera.position.set(target.x + vector.x, cityHeight(target.x + vector.x, target.z + vector.z) + Math.max(.3, vector.y), target.z + vector.z)
+  orbit.update()
+}
+function onDistrict(district) {
+  stopCameraMotion()
+  selected.value = null
+  focusedRoad.value = null
+  activeDistrict.value = district.name
+  setCameraView(district, [.86, .62, .86], 1100)
+}
+function onPan() {
+  panning.value = !panning.value
+  if (!orbit) return
+  orbit.enablePan = true
+  orbit.mouseButtons.LEFT = panning.value ? T.MOUSE.PAN : T.MOUSE.ROTATE
+  orbit.mouseButtons.RIGHT = panning.value ? T.MOUSE.ROTATE : T.MOUSE.PAN
+}
+function onView(option) {
+  if (!orbit || loading.value || error.value) return
+  stopCameraMotion()
+  if (option === 'walk') return launchCityWalk()
+  const place = nanchangPlaces.find(item => item.id === option)
+  const target = { x: orbit.target.x, z: orbit.target.z }
+  const dirs = { top: [0, 1, .006], east: [1, .44, 0], south: [0, .44, 1], west: [-1, .44, 0], north: [0, .44, -1] }
+  if (dirs[option]) return setCameraView(target, dirs[option], Math.max(1.5, orbit.getDistance()))
+  if (place) showPlace(place)
+}
+function onTour() {
+  if (cameraMode.value === 'tour') return stopCameraMotion()
+  stopCameraMotion()
+  cameraMode.value = 'tour'
+  const list = nanchangPlaces.filter(place => ['tengwang', 'shengjin', 'nanchang-star', 'bayi-museum'].includes(place.id))
+  let index = 0
+  const visit = () => {
+    const place = list[index++ % list.length]
+    showPlace(place, true)
+  }
+  visit()
+  tourTimer = setInterval(visit, 5200)
+}
+function onOrbit() {
+  if (cameraMode.value === 'orbit') return stopCameraMotion()
+  stopCameraMotion()
+  cameraMode.value = 'orbit'
+  orbitSpin = true
+}
+function onMotion() {
+  playing.value = !playing.value
+  if (!playing.value) stopCameraMotion()
+}
+function onNorth() {
+  if (!orbit) return
+  stopCameraMotion()
+  const offset = camera.position.clone().sub(orbit.target)
+  const angle = Math.atan2(offset.x, offset.z)
+  offset.applyAxisAngle(new T.Vector3(0, 1, 0), -angle)
+  camera.position.copy(orbit.target).add(offset)
+  orbit.update()
+}
+function onZoom(factor) {
+  if (!orbit) return
+  stopCameraMotion()
+  const offset = camera.position.clone().sub(orbit.target).multiplyScalar(factor)
+  const length = T.MathUtils.clamp(offset.length(), orbit.minDistance, orbit.maxDistance)
+  offset.setLength(length)
+  camera.position.copy(orbit.target).add(offset)
+  orbit.update()
+}
+function selectWalkPlace(place) {
+  exitFirstPerson()
+  enterFirstPerson(place)
+}
+function returnCity() {
+  resetView()
+}
+function onWindowKeydown(event) {
+  if (firstPerson.value && event.code === 'Escape') {
+    event.preventDefault()
+    if (walkHud.value?.close()) return
+    if (choosing.value) { choosing.value = false; return }
+    exitFirstPerson()
+  }
+}
+function setDay(value) {
+  day.value = value
+  if (hemi) hemi.intensity = value ? 2.7 : 1.1
+  if (sun) { sun.intensity = value ? 4.2 : .65; sun.color.set(value ? 0xfff0cf : 0xaac8ff) }
+  walkController?.resize?.()
+}
+async function dress(look) {
+  walkLook.value = look
+  choosing.value = false
+  if (!walkController) await launchCityWalk()
+  walkController?.dress(look)
+}
+async function launchCityWalk() {
+  if (!orbit || loading.value || error.value || firstPerson.value) return
+  if (selected.value) return enterFirstPerson(selected.value)
+  try {
+    const data = await loadCityData()
+    if (disposed || firstPerson.value) return
+    const target = focusedRoad.value || orbit.target
+    const road = nearestWalkStreet(data.names, target.x, target.z, focusedRoad.value?.name || '')
+      || nearestWalkStreet(data.names, target.x, target.z)
+    if (!road) return
+    enterFirstPerson({
+      id: 'street', name: road.name, area: activeDistrict.value || '南昌市',
+      x: road.x, z: road.z, walkStreet: road,
+      description: '沿公开道路中心线附近的街区步行。',
+      detail: '道路与建筑参考公开地图，路缘和示意街坊位置需现场核实。'
+    })
+  } catch (cause) { console.warn('街道漫游数据暂不可用', cause) }
+}
+function showPlace(place, keepMotion = false) {
+  if (!place || !orbit || !camera || loading.value || error.value) return
+  if (!keepMotion) stopCameraMotion()
+  homeView = false
+  activeDistrict.value = ''
+  focusedRoad.value = null
   selected.value = place
-  if (!place || firstPerson.value) return
+  if (firstPerson.value) return
   orbit.target.set(place.x, cityHeight(place.x, place.z) + 2, place.z)
   const direction = new T.Vector3(.86, .62, .86).normalize()
   const viewpoint = new T.Vector3(place.x, cityHeight(place.x, place.z), place.z).addScaledVector(direction, 42)
@@ -866,18 +1048,25 @@ function showPlace(place) {
   if (layers.value.amap) loadAmapBase(amapStyle.value, { center: place, zoom: 14, grid: 5 })
 }
 function focusRoad(road) {
+  if (!road || !orbit || !camera || loading.value || error.value) return
   homeView = false
+  activeDistrict.value = ''
+  focusedRoad.value = road
+  stopCameraMotion()
   selected.value = null
   exitFirstPerson()
   orbit.target.set(road.x, cityHeight(road.x, road.z), road.z)
   const direction = new T.Vector3(.86, .62, .86).normalize()
-  const viewpoint = new T.Vector3(road.x, cityHeight(road.x, road.z), road.z).addScaledVector(direction, 360)
-  viewpoint.y = cityHeight(viewpoint.x, viewpoint.z) + 110
+  const viewpoint = new T.Vector3(road.x, cityHeight(road.x, road.z), road.z).addScaledVector(direction, 48)
+  viewpoint.y = cityHeight(viewpoint.x, viewpoint.z) + 27
   camera.position.copy(viewpoint)
   orbit.update()
   if (layers.value.amap) loadAmapBase(amapStyle.value, { center: road, zoom: 14, grid: 5 })
 }
 function resetView() {
+  stopCameraMotion()
+  activeDistrict.value = ''
+  focusedRoad.value = null
   selected.value = null
   if (selectedLabel) selectedLabel.hidden = true
   exitFirstPerson()
@@ -887,7 +1076,6 @@ function resetView() {
 }
 function setLabelsVisible(visible) {
   landmarkRoot?.traverse(node => { if (node.isSprite) node.visible = visible })
-  if (markerRoot) markerRoot.visible = visible
   districtLabels.forEach(label => { label.hidden = !visible })
   if (!visible && selectedLabel) selectedLabel.hidden = true
 }
@@ -905,9 +1093,43 @@ function ensureSelectedLabel(place) {
   selectedLabel.hidden = true
 }
 watch(selected, place => {
+  activeScenicStop.value = null
+  scenicActivity?.dispose()
+  scenicActivity = null
+  if (scene && place && scenicStops[place.id]?.length) {
+    const base = cityHeight(place.x, place.z)
+    const ground = { stand(x, z) {
+      const a = place.x + x * .1, b = place.z + z * .1
+      if ((walkSurface && !walkSurface(a,b)) || buildingLayer?.blocked(a,b,.07)
+        || blockLayer?.blocked(a,b,.07) || insideLandmarkObstacles(landmarkCollisionBoxes,a,b,.07)) return
+      return { x, z, y: (cityHeight(a,b) - base) * 10 }
+    } }
+    const stops = scenicStops[place.id].map(stop => {
+      const x = stop.dx * 10, z = stop.dz * 10
+      return [stop.name,x,ground.stand(x,z)?.y || 0,z,0,0,0]
+    })
+    scenicActivity = activityOnPaths(stops, ground)
+    if (scenicActivity) {
+      scenicActivity.root.scale.setScalar(.1)
+      scenicActivity.root.position.set(place.x,base,place.z)
+      scene.add(scenicActivity.root)
+    }
+  }
   if (place) ensureSelectedLabel(place)
   else if (selectedLabel) selectedLabel.hidden = true
 })
+function focusScenicStop(stop) {
+  if (!selected.value || !orbit || !camera) return
+  stopCameraMotion()
+  activeScenicStop.value = stop
+  const x = selected.value.x + stop.dx, z = selected.value.z + stop.dz
+  const y = cityHeight(x, z)
+  const length = Math.hypot(stop.dx, stop.dz) || 1
+  const tx = selected.value.x + (stop.targetDx ?? 0), tz = selected.value.z + (stop.targetDz ?? 0)
+  orbit.target.set(tx, cityHeight(tx, tz) + (stop.targetHeight ?? 1.5), tz)
+  camera.position.set(x + stop.dx / length * 4, y + 3, z + stop.dz / length * 4)
+  orbit.update()
+}
 
 // 在市域总览上投影区县名称，避免远景只剩下几何体而缺少地图语义。
 function updateDistrictLabels() {
@@ -980,46 +1202,85 @@ function setAmapStyle(style) {
   if (amapRoot) amapRoot.visible = true
   loadAmapBase(style)
 }
-function enterFirstPerson(place = selected.value || nanchangPlaces[0]) {
-  homeView = false
-  selected.value = place
-  layersOpen.value = false
-  orbit.enabled = false
-  const grade = cityHeight(place.x, place.z)
+// 漫游起点和移动过程共用同一套地面与建筑碰撞判断。
+function walkBlocked(x, z, margin = .02) {
+  return (walkSurface && !walkSurface(x, z))
+    || (layers.value.blocks && (buildingLayer?.blocked?.(x, z, margin) || blockLayer?.blocked?.(x, z, margin)))
+    || (layers.value.landmarks && insideLandmarkObstacles(landmarkCollisionBoxes, x, z, margin))
+}
+function walkStart(place, stop = null) {
+  const originX = place.x + (stop?.dx || 0), originZ = place.z + (stop?.dz || 0)
+  const grade = cityHeight(originX, originZ)
   // The map uses one scene unit per 10 metres. Start outside the landmark
   // and keep the eye at a human height above the local ground.
-  const radii = place.id === 'bayi-museum' ? [8, 12, 16, 20, 25]
+  const street = place.walkStreet
+  const radii = stop ? [.3, .6, 1, 1.5, 2] : place.id === 'bayi-museum' ? [8, 12, 16, 20, 25]
     : place.id === 'nanchang-star' ? [30, 36, 42, 50]
     : ['tengwang', 'shengjin', 'bayi-square', 'wangteng-park'].includes(place.id) ? [18, 22, 25, 30] : [8, 12, 18, 25]
   // 展馆与摩天轮从正面起步，其余地标优先从东侧接近。
   const frontAngle = ['bayi-museum', 'nanchang-star'].includes(place.id) ? Math.PI / 2 : 0
   const angles = [0, 1, -1, 2, -2, 3, -3, 4]
-  const spawnCandidates = angles.flatMap(i => radii.map(radius => {
+  const spawnCandidates = street ? [1, -1].flatMap(side => [0, .35, .8, 1.5].map(extra => {
+    const radius = street.halfWidth + .15 + extra
+    return [-street.tz * radius * side, street.tx * radius * side]
+  })) : [...(stop ? [[0, 0]] : []), ...angles.flatMap(i => radii.map(radius => {
     const angle = frontAngle + i * Math.PI / 4
     return [Math.cos(angle) * radius, Math.sin(angle) * radius]
-  }))
+  }))]
   const modeled = ['tengwang', 'wangteng-park', 'shengjin', 'bayi-square', 'bayi-museum', 'nanchang-star'].includes(place.id)
-  const spawn = chooseWalkSpawn(place.x, place.z, spawnCandidates,
-    (x, z, margin) => !!buildingLayer?.blocked?.(x, z, margin), landmarkCollisionBoxes, modeled)
-  const spawnX = place.x + spawn[0], spawnZ = place.z + spawn[1]
-  camera.position.set(spawnX, cityHeight(spawnX, spawnZ) + .17, spawnZ)
-  camera.lookAt(place.x, grade + (place.id === 'nanchang-star' ? 8 : place.id === 'bayi-museum' ? 1.1 : radii[0] === 18 ? 2 : .7), place.z)
+  const spawn = chooseWalkSpawn(originX, originZ, spawnCandidates, walkBlocked,
+    layers.value.landmarks ? landmarkCollisionBoxes : [], modeled && !stop)
+  return {
+    x: originX + spawn[0], z: originZ + spawn[1],
+    targetX: stop ? place.x + (stop.targetDx ?? 0) : originX + (street ? street.tx * 3 : 0),
+    targetZ: stop ? place.z + (stop.targetDz ?? 0) : originZ + (street ? street.tz * 3 : 0),
+    targetY: grade + (stop?.targetHeight ?? (street ? .17 : place.id === 'nanchang-star' ? 8 : place.id === 'bayi-museum' ? 1.1 : radii[0] === 18 || stop ? 2 : .7))
+  }
+}
+function selectScenicStop(stop) {
+  if (!selected.value || !selectedScenicStops.value.includes(stop)) return
+  activeScenicStop.value = stop
+  walkController?.jump(walkStart(selected.value, stop))
+}
+function enterFirstPerson(place = selected.value || nanchangPlaces[0], stop = place === selected.value ? activeScenicStop.value : null) {
+  if (!renderer || !scene || !camera || !orbit || loading.value || error.value) return
+  homeView = false
+  selected.value = place
+  layersOpen.value = false
+  walkController?.dispose()
+  walkState.value = null
+  walkController = createNanchangWalk({
+    canvas: renderer.domElement,
+    camera,
+    scene,
+    heightAt: cityHeight,
+    blocked: walkBlocked,
+    look: walkLook.value,
+    onState: state => { walkState.value = state }
+  })
+  walkController.jump(walkStart(place, stop))
   setLabelsVisible(false)
-  // 部分内嵌浏览器禁用 Pointer Lock，使用画布鼠标移动作为兼容后备。
   firstPerson.value = true
-  // 原生接口可能返回拒绝的 Promise，受限容器继续使用画布鼠标移动。
-  try {
-    const request = renderer.domElement.requestPointerLock?.()
-    request?.catch?.(() => {})
-  } catch { /* 受限容器继续使用鼠标移动后备 */ }
+  orbit.enabled = false
 }
 function exitFirstPerson() {
   const wasWalking = firstPerson.value
   firstPerson.value = false
-  if (document.pointerLockElement === renderer?.domElement) pointer?.unlock()
+  walkController?.dispose()
+  walkController = null
+  walkState.value = null
+  if (camera) {
+    camera.fov = 38
+    camera.rotation.order = 'XYZ'
+    camera.updateProjectionMatrix()
+  }
   if (orbit) orbit.enabled = true
   setLabelsVisible(layers.value.labels)
-  if (wasWalking && selected.value) showPlace(selected.value)
+  if (wasWalking && selected.value?.walkStreet) {
+    const street = selected.value
+    selected.value = null
+    focusRoad(street)
+  } else if (wasWalking && selected.value) showPlace(selected.value)
 }
 function toggleFirstPerson() {
   if (firstPerson.value) exitFirstPerson()
@@ -1030,21 +1291,24 @@ function switchCity(city) {
 }
 onMounted(() => {
   addCity().catch(e => { console.error(e); error.value = '南昌三维场景加载失败，请刷新重试'; loading.value = false })
-  window.addEventListener('keyup', keyup)
+  window.addEventListener('keydown', onWindowKeydown)
 })
 onBeforeUnmount(() => {
   disposed = true
   cancelAnimationFrame(raf)
   window.removeEventListener('resize', resize)
-  window.removeEventListener('keydown', keydown)
-  window.removeEventListener('keyup', keyup)
+  window.removeEventListener('keydown', onWindowKeydown)
+  stopCameraMotion()
   renderer?.domElement.removeEventListener('pointerdown', rememberPointer)
   renderer?.domElement.removeEventListener('pointerup', pickPlace)
-  renderer?.domElement.removeEventListener('pointermove', fallbackLook)
-  pointer?.dispose?.()
+  roadLabels?.dispose?.()
+  walkController?.dispose?.()
   orbit?.dispose()
   buildingLayer?.dispose?.()
+  blockLayer?.dispose?.()
   greenTrees?.dispose()
+  streetWindow?.dispose()
+  scenicActivity?.dispose()
   localTerrain?.dispose()
   renderer?.dispose()
   renderer?.domElement.remove()
@@ -1052,13 +1316,32 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <main class="nanchang-map" :class="{ 'is-first-person': firstPerson, 'is-collapsed': collapsed }">
+  <main class="nanchang-map" :class="{ 'is-first-person': firstPerson, 'is-collapsed': collapsed, 'is-night': !day }">
     <div ref="host" class="nanchang-canvas" aria-label="南昌市三维地图，拖动旋转，滚轮缩放"></div>
     <div ref="mapOverlay" class="nanchang-map-overlay"></div>
-    <div class="nanchang-header">
-      <div class="nanchang-header__actions"><button @click="toggleFirstPerson">{{ firstPerson ? '退出第一视角' : '第一视角漫游' }}</button><button v-if="!firstPerson" :aria-expanded="layersOpen" @click="layersOpen = !layersOpen">图层</button><button @click="resetView">复位</button></div>
-    </div>
-    <aside v-if="layersOpen" class="atlas-layer-pop glass" aria-label="地图图层">
+    <WalkHud v-if="firstPerson && walkState && walkController" ref="walkHud"
+      :place="selected" :places="nanchangPlaces" :stops="selectedScenicStops" :active-stop="activeScenicStop"
+      :walk="walkController" :state="walkState" :look="walkLook" :day="day"
+      @leave="exitFirstPerson" @city="returnCity" @choose="choosing = true" @sun="setDay(!day)"
+      @select="selectWalkPlace" @select-stop="selectScenicStop"/>
+    <CharacterStudio v-if="choosing" apply-label="选好去漫游" @apply="dress" @close="choosing = false"/>
+    <template v-if="!firstPerson && !loading && !error">
+      <div class="nanchang-header">
+        <div class="nanchang-header__actions">
+          <button @click="setDay(!day)"><Sun v-if="day"/><Moon v-else/>{{ day ? '白天' : '夜晚' }}</button>
+          <button :aria-expanded="layersOpen" @click="layersOpen = !layersOpen"><Layers/>图层</button>
+        </div>
+      </div>
+      <div class="nc-launch nc-plate">
+        <button aria-label="选择漫游角色" @click="stopCameraMotion(); choosing = true"><img :src="portrait(walkLook.id)" alt=""/>{{ personFor(walkLook.id).name }}</button>
+        <button @click="stopCameraMotion(); launchCityWalk()"><Footprints/>城市漫游</button>
+      </div>
+      <AtlasControls :districts="nanchangDistricts" :active-district="activeDistrict" :panning="panning"
+        :mode="cameraMode" :playing="playing" :places="nanchangPlaces"
+        @district="onDistrict" @reset="resetView" @pan="onPan" @view="onView" @tour="onTour"
+        @orbit="onOrbit" @motion="onMotion" @north="onNorth" @zoom="onZoom"/>
+    </template>
+    <aside v-if="layersOpen && !firstPerson" class="atlas-layer-pop glass" aria-label="地图图层">
       <div class="atlas-layer-heading"><b>地图图层</b><button aria-label="关闭图层" @click="layersOpen = false">×</button></div>
       <div class="layer-tools">
         <button :class="{ active: layers.base }" @click="toggleLayer('base')">三维地形</button>
@@ -1073,9 +1356,29 @@ onBeforeUnmount(() => {
       <small v-else-if="amapError">{{ amapError }}</small>
       <small v-else>高德与卫星为可选参考底图。</small>
     </aside>
-    <aside v-if="!firstPerson" class="nanchang-panel glass" :class="{ folded: collapsed }">
+    <aside v-if="!firstPerson && !loading && !error" class="nanchang-panel glass" :class="{ folded: collapsed }">
       <button v-if="collapsed" class="panel-fold" @click="collapsed = false">展开南昌三维地图</button>
-      <template v-if="!collapsed">
+      <div v-if="!collapsed && selected" class="nc-guide">
+        <button class="nc-guide-back" @click="selected = null"><ArrowLeft/>返回南昌地图</button>
+        <small>{{ selected.area }} · {{ selected.category }}</small>
+        <h2>{{ selected.name }}</h2><p>{{ selected.description }}</p>
+        <button class="nc-guide-back" @click="showPlace(selected)"><Focus/>在市域地图查看周边</button>
+        <h3>景区导览</h3>
+        <div v-if="selectedScenicStops.length" class="nc-scenic-stops" aria-label="景区游览地点">
+          <button v-for="stop in selectedScenicStops" :key="stop.name"
+            :aria-pressed="activeScenicStop === stop" @click="focusScenicStop(stop)">{{ stop.name }}</button>
+        </div>
+        <button class="detail-walk" @click="enterFirstPerson(selected)"><Footprints/>进入第一视角</button>
+        <p class="detail-note">{{ hasDetailedModel ? selected.detail : '当前显示公开建筑轮廓与示意街坊，此景点尚未制作独立细化模型。' }}</p>
+        <p class="detail-note">游览点为三维场景中的参考位置。</p>
+      </div>
+      <div v-if="!collapsed && !selected && focusedRoad" class="nc-guide">
+        <button class="nc-guide-back" @click="focusedRoad = null"><ArrowLeft/>返回南昌地图</button>
+        <small>街道导览</small><h2>{{ focusedRoad.name }}</h2>
+        <p>查看道路周边建筑与街区，进入第一视角沿街漫游。</p>
+        <button class="detail-walk" @click="launchCityWalk"><Footprints/>进入第一视角</button>
+      </div>
+      <template v-if="!collapsed && !selected && !focusedRoad">
         <header class="atlas-side-brand">
           <div class="nanchang-brand"><span class="brand-mark">赣</span><div><h1>南昌三维地图</h1><small>NANCHANG · JIANGXI</small></div></div>
           <button class="atlas-side-fold" aria-label="收起导览" @click="collapsed = true">‹</button>
@@ -1086,7 +1389,7 @@ onBeforeUnmount(() => {
         </nav>
         <div class="nanchang-search"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg><input v-model="query" placeholder="搜索景点、街道或地标" aria-label="搜索南昌景点或街道"/></div>
         <nav v-if="!query" class="atlas-side-tabs" aria-label="导览分类">
-          <button v-for="t in ['景区','街道','实景全景']" :key="t" :aria-pressed="section === t" @click="section = t">{{ t }}<span v-if="t === '景区'">{{ nanchangPlaces.length }}</span></button>
+          <button v-for="t in ['景区','街道']" :key="t" :aria-pressed="section === t" @click="section = t">{{ t }}<span v-if="t === '景区'">{{ nanchangPlaces.length }}</span></button>
         </nav>
         <div v-if="query || section === '景区'" class="place-list" aria-label="景区列表，缩略图为地形地图预览">
           <button v-for="place in filteredPlaces" :key="place.id" :class="{ active: selected?.id === place.id }" @click="showPlace(place)">
@@ -1099,33 +1402,10 @@ onBeforeUnmount(() => {
           <button v-for="road in filteredRoads" :key="road.id" @click="focusRoad(road)"><span><b>{{ road.name }}</b><small>{{ road.area }}</small></span><i>›</i></button>
           <p v-if="!filteredRoads.length" class="atlas-empty">未找到街道</p>
         </div>
-        <div v-if="!query && section === '实景全景'" class="panel-panoramas">
-          <span>景点全景</span>
-          <p>缩略图为地图模型预览，点击打开站外全景。</p>
-          <div class="panorama-cards">
-            <a v-for="scene in referenceScenes" :key="scene.href" class="panorama-card" :href="scene.href" target="_blank" rel="noopener">
-              <img :src="`/nanchang/previews/${scene.placeId}.webp`" alt="" loading="lazy" />
-              <b>{{ scene.name }} <i>↗</i></b>
-            </a>
-          </div>
-          <a v-for="panorama in panoramas" :key="panorama.id" class="panorama-source" :href="panorama.href" target="_blank" rel="noopener">{{ panorama.name }} <i>↗</i></a>
-          <a class="panorama-source" :href="panoramaSources[1].href" target="_blank" rel="noopener">360 地图南昌景点目录 <i>↗</i></a>
-        </div>
       </template>
     </aside>
-    <aside v-if="selected && !firstPerson" class="nanchang-detail glass">
-      <button class="detail-close" @click="selected = null">×</button>
-      <small>{{ selected.category }}</small><h2>{{ selected.name }}</h2><p>{{ selected.description }}</p>
-      <p class="detail-note">{{ hasDetailedModel ? selected.detail : '当前显示地形与可用的公开建筑轮廓，此景点尚未制作独立细化模型。' }}</p>
-      <button class="detail-walk" @click="enterFirstPerson(selected)">从这里进入第一视角</button>
-      <a class="detail-pano-mode" :href="selected.panorama360Href" target="_blank" rel="noopener">{{ selected.panorama360SceneName }} ↗</a>
-      <a class="detail-pano-mode" :href="selected.panoramaHref" target="_blank" rel="noopener">打开 720 云南昌航拍全景 ↗</a>
-      <p class="detail-note">全景由外部站点提供，部分场景可能需要付费。</p>
-      <a v-if="selected.panorama360DirectoryHref !== panoramaSources[1].href" class="detail-pano" :href="selected.panorama360DirectoryHref" target="_blank" rel="noopener">查看 360 地图目录条目 ↗</a>
-    </aside>
-    <div class="nanchang-hud glass"><span class="hud-dot"></span><b>{{ modeText }}</b><small v-if="firstPerson">WASD / 方向键移动 · 鼠标转向 · Esc 退出</small><small v-else>拖动旋转 · 滚轮缩放 · 点击地标查看详情</small></div>
     <div v-if="loading || error" class="nanchang-status glass">{{ error || '正在构建南昌市三维地图…' }}</div>
-    <footer class="nanchang-footer">列表缩略图为地形地图预览 · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap 贡献者</a> · <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener">地形高程数据</a></footer>
+    <footer class="nanchang-footer">© OpenStreetMap 贡献者 · 地形高程数据</footer>
   </main>
 </template>
 
