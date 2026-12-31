@@ -1,8 +1,26 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { Box3, Vector3 } from 'three'
+import { Box3, Raycaster, Vector3 } from 'three'
 import { createDetailedLandmark, DETAILED_LANDMARK_IDS } from '../src/views/nanchang/landmarks.js'
 import { findPlace } from '../src/views/nanchang/places.js'
+
+test('滕王阁入口每一级台阶均有落地石基', () => {
+  const model = createDetailedLandmark('tengwang')
+  model.updateMatrixWorld(true)
+  const ray = new Raycaster()
+  try {
+    // 模型朝东，原局部坐标的 Z 轴旋转至世界 X 轴。
+    for (let i = 1; i <= 8; i++) {
+      ray.set(new Vector3(104 - i * 5, -1, 0), new Vector3(0, 1, 0))
+      const hit = ray.intersectObject(model, true)[0]
+      assert.ok(hit && Math.abs(hit.point.y) < 1e-4, `第 ${i} 级台阶底部应接地`)
+    }
+  } finally {
+    model.traverse(node => {
+      if (node.isMesh) { node.geometry.dispose(); node.material.dispose() }
+    })
+  }
+})
 
 test('已建模景点具有有效的三维边界，未建模景点不生成通用建筑', () => {
   for (const id of DETAILED_LANDMARK_IDS) {

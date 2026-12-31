@@ -139,7 +139,9 @@ function makeTengwang() {
   box(root, 132, 17, 94, 0, 24.5, 0, 0x9d5b45)
   // Two stone podium levels and the broad east-facing entrance stairs.
   for (let i = 0; i < 10; i++) {
-    box(root, 70 + i * 3, 3.3, 7, 0, 1.65 + i * 3.3, 104 - i * 5, stone)
+    // Each tread rests on masonry down to the ground, including at the sides.
+    const height = (i + 1) * 3.3
+    box(root, 70 + i * 3, height, 7, 0, height / 2, 104 - i * 5, stone)
   }
   for (const x of [-58, 58]) box(root, 20, 7, 74, x, 30, 0, stone)
 
