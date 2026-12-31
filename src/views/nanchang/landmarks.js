@@ -218,6 +218,22 @@ function makeTengwang() {
     eave(wing, 25, 27, 49, gold)
     hipRoof(wing, 30, 32, 51, 9, roof)
     for (const z of [-10, 10]) cylinder(wing, 2.7, 3.2, 28, 0, 20, z, red, 10)
+    // 两座配亭临江立面上的柱、槛窗和窗棂。
+    for (const side of [-1, 1]) {
+      const face = side * 16.25
+      for (const px of [-10, 0, 10]) {
+        box(wing, 6.8, 15, .45, px, 21, face, 0x302f2a)
+        for (const dx of [-3.4, -1.1, 1.1, 3.4])
+          box(wing, .42, 15.5, .65, px + dx, 21, face + side * .2, darkRed)
+        for (const dy of [-7.5, -2.5, 2.5, 7.5])
+          box(wing, 7.2, .45, .7, px, 21 + dy, face + side * .2, gold)
+      }
+      for (const px of [-14.5, -5, 5, 14.5])
+        cylinder(wing, .95, 1.1, 28, px, 20, face + side * .35, red, 10)
+      box(wing, 39, .65, .7, 0, 10, side * 20.1, gold)
+      for (let px = -18; px <= 18; px += 3)
+        box(wing, .55, 4, .55, px, 8, side * 20.1, darkRed)
+    }
     for (const side of [-1, 1]) {
       for (const z of [-18, 0, 18]) {
         box(wing, 1.2, 15, 7, side * 15.5, 22, z * .65, 0x302f2a)

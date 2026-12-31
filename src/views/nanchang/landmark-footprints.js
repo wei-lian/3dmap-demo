@@ -27,6 +27,16 @@ export function tengwangGroundOutline(centerX, centerZ) {
 
 const pavilion = nanchangPlaces.find(place => place.id === 'tengwang')
 const centerX = pavilion.x * METRES_PER_SCENE_UNIT, centerZ = pavilion.z * METRES_PER_SCENE_UNIT
+export const TENGWANG_CENTER_METRES = [centerX, centerZ]
+
+// Grounded boxes in the authored model's X/Z frame, including the stair treads.
+export const TENGWANG_GROUND_RECTS = [
+  [0, 0, 166, 126],
+  ...Array.from({ length: 10 }, (_, i) => [0, 104 - i * 5, 70 + i * 3, 7]),
+  ...[-1, 1].flatMap(sign => [
+    [sign * 120, 0, 40, 42], [sign * 90, 0, 56, 32], [sign * 43, 110, 18, 18]
+  ])
+]
 const rectangle = (x, z, width, depth) => worldOutline([
   [x - width / 2, z - depth / 2], [x + width / 2, z - depth / 2],
   [x + width / 2, z + depth / 2], [x - width / 2, z + depth / 2]
