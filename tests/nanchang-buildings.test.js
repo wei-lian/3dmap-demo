@@ -69,3 +69,12 @@ test('未建独立模型的景点保留附近建筑，远离镜头的网格不�
   assert.equal(displayBuildingHeight(5, { width: 1, depth: 1 }), 5)
   layer.dispose()
 })
+
+test('坡地建筑墙基延伸到轮廓最低处且屋顶保持水平', () => {
+  const layer = createBuildings([[20, [250, 250, 350, 250, 350, 350, 250, 350]]], {}, x => x / 10)
+  const geometry = layer.root.children[0].geometry
+  geometry.computeBoundingBox()
+  assert.equal(geometry.boundingBox.min.y, 2.5)
+  assert.equal(geometry.boundingBox.max.y, 5)
+  layer.dispose()
+})

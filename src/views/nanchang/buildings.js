@@ -69,6 +69,14 @@ function material(color, options = {}) {
   return new T.MeshStandardMaterial({ color, roughness: .88, metalness: .02, ...options })
 }
 
+// 坡地建筑的墙基延伸到轮廓最低处，屋顶保持水平。
+function foundationHeight(feature, heightAt, base) {
+  return feature.points.reduce((lowest, [x, z]) => {
+    const height = heightAt(x, z)
+    return Number.isFinite(height) ? Math.min(lowest, height) : lowest
+  }, base)
+}
+
 const FACADES = [
   { name: '住宅', wall: '#d3c7b3', trim: '#b7aa96', glass: ['#67777c', '#79858a', '#8a9698'], width: .38, floor: .31 },
   { name: '石材', wall: '#c7bca8', trim: '#a89b89', glass: ['#596e76', '#71838a', '#829198'], width: .46, floor: .36 },
@@ -151,13 +159,14 @@ function makeFarFootprints(features, heightAt) {
   }
   for (const feature of features) {
     const base = Number(heightAt(feature.cx, feature.cz)) || 0
+    const footing = foundationHeight(feature, heightAt, base)
     const top = base + feature.height * HEIGHT_SCALE
     const ring = feature.points.map(([x, z]) => new T.Vector2(x, z))
     if (T.ShapeUtils.isClockWise(ring)) ring.reverse()
     const ink = [0xd0c6b5, 0xc1c8c1, 0xc5afa0, 0xa1b2ba][feature.facadeStyle]
     for (let i = 0; i < ring.length; i++) {
       const a = ring[i], b = ring[(i + 1) % ring.length]
-      const loA = [a.x, base, a.y], loB = [b.x, base, b.y]
+      const loA = [a.x, footing, a.y], loB = [b.x, footing, b.y]
       const hiA = [a.x, top, a.y], hiB = [b.x, top, b.y]
       tri(loA, hiA, hiB, ink); tri(loA, hiB, loB, ink)
     }
@@ -250,6 +259,7 @@ function makeFootprintMesh(features, heightAt, wallMaterial, roofMaterial) {
   const ordered = [...features].sort((a, b) => a.facadeStyle - b.facadeStyle)
   for (const feature of ordered) {
     const base = Number(heightAt(feature.cx, feature.cz)) || 0
+    const footing = foundationHeight(feature, heightAt, base)
     const height = feature.height * HEIGHT_SCALE
     const ring = feature.points.map(([x, z]) => new T.Vector2(x, z))
     if (T.ShapeUtils.isClockWise(ring)) ring.reverse()
@@ -262,11 +272,11 @@ function makeFootprintMesh(features, heightAt, wallMaterial, roofMaterial) {
     for (let i = 0; i < ring.length; i++) {
       const j = (i + 1) % ring.length
       const a = ring[i], b = ring[j]
-      const loA = [a.x, base, a.y], loB = [b.x, base, b.y]
+      const loA = [a.x, footing, a.y], loB = [b.x, footing, b.y]
       const hiA = [a.x, base + height, a.y], hiB = [b.x, base + height, b.y]
       pushTriangle(loA, hiA, hiB, wall)
       pushTriangle(loA, hiB, loB, wall)
-      pushWallUv(a.distanceTo(b), height, style, seed + i)
+      pushWallUv(a.distanceTo(b), height + base - footing, style, seed + i)
     }
     const roofStyle = buildingRoofStyle(feature)
     if (roofStyle === 'pitched') {

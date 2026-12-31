@@ -144,8 +144,12 @@ def main():
                     records.append(struct.pack('<iiBBBBhH', round(x), round(z),
                                                round(w), round(d), round(h), style,
                                                round(math.atan2(uz, ux)*10000), rng.randrange(65536)))
-    (DATA / 'blocks.bin').write_bytes(b''.join(records))
-    print('Illustrative infill records', len(records))
+    # 补充已建成街区的沿街建筑，使用同一套道路、水域和绿地约束。
+    from roadside_buildings import compile_roadside, RECORD
+    base = b''.join(records)
+    roadside = compile_roadside(base)
+    (DATA / 'blocks.bin').write_bytes(base + roadside)
+    print('Illustrative infill records', len(records), 'street-front records', len(roadside) // RECORD.size)
 
 
 if __name__ == '__main__':

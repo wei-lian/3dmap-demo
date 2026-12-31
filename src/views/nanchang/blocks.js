@@ -38,10 +38,10 @@ function prototype(kind) {
   }
   function cap(a, ink) { quad(a[0], a[3], a[2], a[1], ink) }
   if (kind === 'far') {
-    band(ring(0), ring(1), 0xfffaee)
+    band(ring(-.3), ring(1), 0xfffaee)
     cap(ring(1), 0xb0bbb9)
   } else if (kind === 'tower') {
-    const levels = [0, .12, .19, .77, .82, .94]
+    const levels = [-.3, .12, .19, .77, .82, .94]
     const ink = [0xd8d1c4, 0x9aaeb3, 0xfff8e9, 0x9daeb2, 0xf5eadd]
     for (let i = 0; i < ink.length; i++) band(ring(levels[i]), ring(levels[i+1]), ink[i])
     cap(ring(.94), 0xa7b4b5)
@@ -49,7 +49,7 @@ function prototype(kind) {
     cap(ring(1, .31), 0xa7b4b5)
   } else {
     const factory = kind === 'factory'
-    band(ring(0), ring(.13), 0xd7cdbb)
+    band(ring(-.3), ring(.13), 0xd7cdbb)
     band(ring(.13), ring(.84), 0xfff7e8)
     for (const side of [-1, 1]) {
       const d = .503 * side
@@ -180,5 +180,5 @@ export function createBlocks(buffer, heightAt = () => 0, places = []) {
   }
   root.userData.count = count
   root.userData.source = '示意街坊，依据公开土地利用并避让已知道路、水域与建筑'
-  return { root, update, blocked, dispose }
+  return { root, update, blocked, dispose, materials: [material] }
 }
