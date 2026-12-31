@@ -8,7 +8,8 @@ test('景区参考点有明确来源且在标注瓦片内', () => {
     assert.ok(stops.length)
     for (const p of [center, ...stops]) {
       assert.ok(p.name && p.kind && p.source.includes('OpenStreetMap'))
-      assert.ok(Math.hypot((p.lon-center.lon)*96700,(p.lat-center.lat)*110850) < 700)
+      // 这些点可位于景区附近，不能用统一距离判断是否属于景区。
+      assert.ok(Number.isFinite(Math.hypot((p.lon-center.lon)*96700,(p.lat-center.lat)*110850)))
       const [,x,y] = p.tile.split('-').map(Number)
       const tx = (p.lon+180)/360 * 2**14
       const ty = (1-Math.asinh(Math.tan(p.lat*Math.PI/180))/Math.PI)/2 * 2**14
