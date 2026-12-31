@@ -37,12 +37,46 @@ export const panoramaSources = [
   { id: '360map', name: '360 地图 · 南昌市全景', href: 'https://m.map.360.cn/m/panorama/index/type=spot&city=%E5%8D%97%E6%98%8C%E5%B8%82', note: '城市景点全景' }
 ]
 
-// 360 地图目录里可直接打开的南昌景点全景，其他景点回退到城市景点目录。
-const panorama360ByPlace = {
-  tengwang: 'https://m.map.360.cn/m/search/map_detail/pid=fca2b796423f1260&pano=1',
-  'wangteng-park': 'https://m.map.360.cn/m/search/map_detail/pid=fca2b796423f1260&pano=1',
-  jinfeng: 'https://m.map.360.cn/m/search/map_detail/pid=fc331fd0323b70df&pano=1',
-  shengjin: 'https://m.map.360.cn/m/search/map_detail/pid=61102cfb1818ca87&pano=1'
+// 360 目录返回的三个景点均有可直接打开的全景场景。链接指向外部播放器，
+// 页面只嵌入观看入口，不复制全景瓦片或把实景冒充成本地模型。
+const panoramaAvailabilityNote = '已核对页面标题和 HTTP 响应，播放器能否播放取决于外部站点'
+export const verifiedPanoramaScenes = {
+  tengwang: {
+    name: '滕王阁 · 太极广场',
+    href: 'https://www.kuleiman.com/121841/index.html?m=360',
+    directoryHref: 'https://m.map.360.cn/m/search/map_detail/pid=fca2b796423f1260&pano=1',
+    source: '360 地图景点目录',
+    sourceCoordinate: [115.881281, 28.68129],
+    locationNote: '目录返回的景点坐标，坐标系未核实，未做测绘控制点校准',
+    availabilityNote: panoramaAvailabilityNote
+  },
+  'wangteng-park': {
+    name: '滕王阁景区 · 太极广场',
+    href: 'https://www.kuleiman.com/121841/index.html?m=360',
+    directoryHref: 'https://m.map.360.cn/m/search/map_detail/pid=fca2b796423f1260&pano=1',
+    source: '360 地图景点目录',
+    sourceCoordinate: [115.881281, 28.68129],
+    locationNote: '目录返回的景点坐标，坐标系未核实，未做测绘控制点校准',
+    availabilityNote: panoramaAvailabilityNote
+  },
+  jinfeng: {
+    name: '凤凰沟风景区 · 鸟瞰茶园',
+    href: 'https://720yun.com/t/bc4jkpew5O5?scene_id=4316270',
+    directoryHref: 'https://m.map.360.cn/m/search/map_detail/pid=fc331fd0323b70df&pano=1',
+    source: '360 地图景点目录',
+    sourceCoordinate: [116.010725, 28.37738],
+    locationNote: '目录返回的景点坐标，坐标系未核实，景区中心与入口位置需进一步核实',
+    availabilityNote: panoramaAvailabilityNote
+  },
+  shengjin: {
+    name: '绳金塔 · 十八罗汉雕塑群',
+    href: 'https://720yun.com/t/b79jOgyOky4?scene_id=3350304',
+    directoryHref: 'https://m.map.360.cn/m/search/map_detail/pid=61102cfb1818ca87&pano=1',
+    source: '360 地图景点目录',
+    sourceCoordinate: [115.899892, 28.660168],
+    locationNote: '目录返回的景点坐标，坐标系未核实，未做测绘控制点校准',
+    availabilityNote: panoramaAvailabilityNote
+  }
 }
 
 // 重点街道保留路网检索入口。城市规模地图可在加载 OSM 后由路径数据补全。
@@ -77,20 +111,20 @@ export const streets = [
 
 // 景点按城市公共交通可达的代表性地标分组，detailModel 可按 id 加载局部模型。
 const placeRows = [
-  ['tengwang', '滕王阁', '东湖区', 115.884, 28.682, '赣江东岸的江南三大名楼之一，保留主阁、北园与临江平台。', '主阁与园区按公开平面关系重构，尺寸仍需测绘校核。', '历史人文'],
+  ['tengwang', '滕王阁', '东湖区', 115.876327, 28.684418, '赣江东岸的江南三大名楼之一，保留主阁、北园与临江平台。', '主阁按公开形制重构，位置采用 OSM 地标参考点，尺寸仍需测绘校核。', '历史人文'],
   ['bayi-square', '八一广场', '东湖区', 115.900, 28.676, '城市中心广场，包含纪念塔、音乐喷泉与南北轴线。', '广场边界按公开道路关系重构。', '城市地标'],
   ['autumn-water', '秋水广场', '红谷滩区', 115.855, 28.690, '赣江沿岸大型滨水广场，可观看音乐喷泉与对岸灯光。', '滨水步道和喷泉位置为演示模型。', '滨水空间'],
-  ['bayi-museum', '南昌八一起义纪念馆', '西湖区', 115.891, 28.676, '中山路历史建筑群中的红色文化展馆。', '建筑外观按公开照片重构。', '博物馆'],
+  ['bayi-museum', '南昌八一起义纪念馆', '西湖区', 115.8846098, 28.6780648, '中山路历史建筑群中的红色文化展馆。', '建筑外观按公开照片重构，位置采用 OSM 景点参考点。', '博物馆'],
   ['jiangxi-museum', '江西省博物馆', '红谷滩区', 115.851, 28.704, '赣江北岸综合博物馆，含新馆主体与前广场。', '主体轮廓按公开资料重构。', '博物馆'],
-  ['wangteng-park', '滕王阁景区', '东湖区', 115.883, 28.683, '滕王阁、压江亭与江岸园林组成的核心景区。', '园林道路与水体按公开图示重构。', '景区'],
+  ['wangteng-park', '滕王阁景区', '东湖区', 115.876327, 28.684418, '滕王阁、压江亭与江岸园林组成的核心景区。', '以主阁作为景区导航参考点，景区边界与中心尚未测绘核实。', '景区'],
   ['meiling', '梅岭国家森林公园', '湾里管理局', 115.704, 28.748, '西北山地森林景区，含洪崖丹井、狮子峰等游览节点。', '山体采用地形网格，游线和景点为代表性示意。', '自然风景'],
   ['hongya', '洪崖丹井', '湾里管理局', 115.721, 28.744, '梅岭诗词文化与溪谷景观节点。', '溪谷与亭台按景区关系重构。', '自然人文'],
   ['badashanren', '八大山人纪念馆', '青云谱区', 115.911, 28.604, '青云谱道院园林中的书画纪念馆。', '园林与展馆为局部模型。', '博物馆'],
   ['qingyunpu', '青云谱', '青云谱区', 115.914, 28.606, '南昌古典园林与道院遗址，水池、古树和碑刻相间。', '园林景观按公开游览关系重构。', '历史园林'],
-  ['shengjin', '绳金塔', '西湖区', 115.898, 28.657, '千年古塔及周边历史街区。', '塔体比例按公开资料重构。', '历史建筑'],
+  ['shengjin', '绳金塔', '西湖区', 115.894974, 28.664260, '千年古塔及周边历史街区。', '塔体位置采用 OSM 地标参考点，比例按公开资料重构，仍需测绘校核。', '历史建筑'],
   ['yaohu', '瑶湖郊野森林公园', '青山湖区', 116.010, 28.688, '东部湖区湿地、林带和环湖步道。', '湖岸及游步道为代表性模型。', '湿地公园'],
   ['aixihu', '艾溪湖湿地公园', '青山湖区', 115.973, 28.705, '东部城市湿地，串联环湖步道、观鸟湿地和科技园区。', '湖岸、湿地岛和观景塔为代表性模型。', '湿地公园'],
-  ['nanchang-star', '南昌之星摩天轮', '红谷滩区', 115.845, 28.665, '赣江南岸地标摩天轮和滨江公园。', '轮盘与滨江平台按公开尺寸比例化。', '城市地标'],
+  ['nanchang-star', '南昌之星摩天轮', '红谷滩区', 115.845836, 28.659402, '赣江南岸地标摩天轮和滨江公园。', '轮盘位置采用 OSM 地标参考点，轮盘与滨江平台按公开尺寸比例化，仍需测绘校核。', '城市地标'],
   ['xianghu', '象湖风景区', '青云谱区', 115.882, 28.617, '南部湖区、湿地和环湖步道组成的休闲景区。', '水体和步道为局部示意。', '湿地公园'],
   ['laofushan', '老福山', '西湖区', 115.903, 28.663, '老福山立交和南昌老城南门户，连接八一大道与站前路。', '立交、广场与城市界面为示意模型。', '城市地标'],
   ['wanshougong', '万寿宫历史文化街区', '东湖区', 115.889, 28.691, '沿中山路展开的传统街巷、宫观和商业街区。', '牌楼、街巷和院落为局部模型。', '历史建筑'],
@@ -98,8 +132,19 @@ const placeRows = [
   ['nanchang-ship', '南昌舰主题园', '红谷滩区', 115.823, 28.677, '赣江北岸国防主题公园，保留舰体、码头和滨江步道。', '舰体、码头和展陈广场为展示级模型。', '城市地标'],
   ['haihun', '海昏侯国遗址公园', '新建区', 115.801, 28.885, '汉代海昏侯国遗址博物馆与遗址展示园区。', '博物馆体量、遗址台地与园路为代表性模型。', '历史人文'],
   ['anjian', '安义古村群', '安义县', 115.547, 28.848, '古村落群的街巷、祠堂和民居院落。', '古村取核心街区做局部模型。', '古村落'],
-  ['jinfeng', '凤凰沟', '南昌县', 115.959, 28.515, '花卉、茶园和农田组成的郊野景观。', '园区道路与花田做低模表达。', '郊野景区']
+  ['jinfeng', '凤凰沟', '南昌县', 116.010725, 28.377380, '花卉、茶园和农田组成的郊野景观。', '采用 360 目录的近似参考点，坐标系、园区中心与入口尚未核实。', '郊野景区']
 ]
+
+// OSM 公开地标点采用 WGS84。景区入口复用主阁参考点，缺少可核实的独立边界中心。
+// 360 目录坐标系未核实，凤凰沟仅作近似导航参考。
+export const placeLocationSources = {
+  'bayi-museum': { source: 'OpenStreetMap', crs: 'WGS84', precision: '景点 POI 参考点，未测绘校准建筑中心与朝向', href: 'https://www.openstreetmap.org/?mlat=28.6780648&mlon=115.8846098#map=18/28.6780648/115.8846098' },
+  tengwang: { source: 'OpenStreetMap', crs: 'WGS84', precision: '地标参考点，未测绘校准', href: 'https://www.openstreetmap.org/?mlat=28.684418&mlon=115.876327#map=18/28.684418/115.876327' },
+  'wangteng-park': { source: 'OpenStreetMap 主阁参考点', crs: 'WGS84', precision: '景区共用主阁导航点，独立中心未核实', href: 'https://www.openstreetmap.org/?mlat=28.684418&mlon=115.876327#map=18/28.684418/115.876327' },
+  shengjin: { source: 'OpenStreetMap', crs: 'WGS84', precision: '地标参考点，未测绘校准', href: 'https://www.openstreetmap.org/?mlat=28.664260&mlon=115.894974#map=18/28.664260/115.894974' },
+  'nanchang-star': { source: 'OpenStreetMap', crs: 'WGS84', precision: '地标参考点，未测绘校准', href: 'https://www.openstreetmap.org/?mlat=28.659402&mlon=115.845836#map=18/28.659402/115.845836' },
+  jinfeng: { source: '360 地图景点目录', crs: '未核实', precision: '近似参考点，景区中心与入口未核实', href: verifiedPanoramaScenes.jinfeng.directoryHref }
+}
 
 export const places = placeRows.map(([id, name, area, lon, lat, description, precision, kind]) => ({
   id,
@@ -110,6 +155,7 @@ export const places = placeRows.map(([id, name, area, lon, lat, description, pre
   description,
   precision,
   kind,
+  locationSource: placeLocationSources[id] || null,
   yaw: 0,
   pano: panoramas.filter(p => p.name === name || (name === '滕王阁景区' && p.name === '滕王阁'))
 }))
@@ -158,7 +204,11 @@ export const nanchangPlaces = places.map((place, index) => ({
   ...place,
   ...scenePoint(place),
   panoramaHref: panoramas[0].href,
-  panorama360Href: panorama360ByPlace[place.id] || panoramaSources[1].href,
+  panorama360Href: verifiedPanoramaScenes[place.id]?.href || panoramaSources[1].href,
+  panorama360DirectoryHref: verifiedPanoramaScenes[place.id]?.directoryHref || panoramaSources[1].href,
+  panorama360SceneName: verifiedPanoramaScenes[place.id]?.name || '南昌市景点全景目录',
+  panorama360LocationNote: verifiedPanoramaScenes[place.id]?.locationNote || '外部目录未提供已核实的景点场景坐标',
+  panorama360AvailabilityNote: verifiedPanoramaScenes[place.id]?.availabilityNote || '目录可用性由外部站点提供',
   panoramaCount: panoramas[0].sceneCount,
   color: categoryColors[place.kind] || '#8ed8d7',
   height: 34 + (index % 5) * 8,

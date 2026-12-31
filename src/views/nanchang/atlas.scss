@@ -386,6 +386,14 @@
 .nanchang-panel .road-list b { font-size: 15px; }
 .nanchang-panel .road-list small { display: block; font-size: 12px; margin-top: 3px; }
 .nanchang-panel .panel-panoramas { margin: 0; padding: 8px 0; max-height: none; }
+.nanchang-panel .panel-panoramas { flex: 1 1 auto; min-height: 0; overflow: auto; }
+.panel-panoramas > p { margin: 4px 0 12px; color: #71958a; font-size: 11px; line-height: 1.5; }
+.panorama-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; margin-bottom: 12px; }
+.panel-panoramas .panorama-card { display: block; overflow: hidden; padding: 0; border: 1px solid #dce9df; border-radius: 9px; background: #f4f8f2; }
+.panorama-card img { display: block; width: 100%; aspect-ratio: 16 / 10; object-fit: cover; }
+.panorama-card b { display: block; padding: 7px; color: #245c50; font-size: 12px; line-height: 1.4; }
+.panorama-card i { color: #71958a; }
+.panel-panoramas .panorama-source { padding: 7px 0; font-size: 12px; }
 .atlas-layer-pop {
   position: absolute;
   top: 72px;

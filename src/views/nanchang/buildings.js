@@ -7,7 +7,15 @@ const MAX_FOOTPRINT = 90
 // 市域总览相机距离数公里，原始米制楼高在视图中会收缩成白点。
 // 保留真实轮廓位置，给远景体量做展示级垂向增强，近景仍使用原始比例。
 const FAR_HEIGHT_BOOST = 8.5
-const LANDMARK_CLEARANCE = 9
+const BUILDING_CHUNK = 64
+// 仅为已单独建模的主体保留空间，场景单位为十米。
+export const LANDMARK_BOUNDS = {
+  tengwang: [4.8, 5.6],
+  shengjin: [1.6, 1.6],
+  'nanchang-star': [8.3, 1.8],
+  'bayi-square': [4.3, 4.3],
+  'bayi-museum': [2.45, 1.45]
+}
 const SPATIAL_CELL = 16
 
 function centerAndExtent(flat) {
@@ -64,30 +72,65 @@ function material(color, options = {}) {
   return new T.MeshStandardMaterial({ color, roughness: .88, metalness: .02, ...options })
 }
 
-function windowTexture() {
+const FACADES = [
+  { name: '住宅', wall: '#d3c7b3', trim: '#b7aa96', glass: ['#67777c', '#79858a', '#8a9698'], width: .38, floor: .31 },
+  { name: '石材', wall: '#c7bca8', trim: '#a89b89', glass: ['#596e76', '#71838a', '#829198'], width: .46, floor: .36 },
+  { name: '砖墙', wall: '#ab806e', trim: '#926958', glass: ['#536369', '#69797a', '#819090'], width: .35, floor: .30 },
+  { name: '玻璃', wall: '#71838b', trim: '#a0a9a9', glass: ['#526b7b', '#657f8f', '#748c99'], width: .30, floor: .34 }
+]
+const ROOF_COLORS = [0x827d72, 0x8b8b83, 0x797f82, 0x927d6b, 0x69757b]
+const ROOF_TINTS = ROOF_COLORS.map(color => new T.Color(color).toArray())
+
+// 用建筑位置固定立面样式，避免相机移动时外观变化。
+export function buildingFacadeStyle(feature) {
+  const hash = Math.abs(Math.floor(feature.cx * 13 + feature.cz * 31)) % 100
+  if (feature.height >= 40) return 3
+  if (feature.height >= 18) return hash < 28 ? 3 : hash < 65 ? 0 : 1
+  return hash < 53 ? 0 : hash < 80 ? 1 : 2
+}
+
+function windowTexture(style) {
   if (typeof document === 'undefined') return null
   const canvas = document.createElement('canvas')
-  canvas.width = 128
-  canvas.height = 128
+  canvas.width = canvas.height = 256
   const context = canvas.getContext('2d')
-  context.fillStyle = '#d7e0d8'
-  context.fillRect(0, 0, 128, 128)
-  context.strokeStyle = 'rgba(71,103,95,.3)'
-  context.lineWidth = 2
-  for (let row = 0; row < 8; row++) {
-    for (let column = 0; column < 8; column++) {
-      const x = column * 16 + 3
-      const y = row * 16 + 3
-      context.fillStyle = row % 3 === 0 ? '#a6c6bc' : '#8fb6ab'
-      context.fillRect(x, y, 10, 9)
-      context.strokeRect(x, y, 10, 9)
+  const facade = FACADES[style]
+  context.fillStyle = facade.wall
+  context.fillRect(0, 0, 256, 256)
+  for (let row = 0; row < 4; row++) {
+    for (let column = 0; column < 4; column++) {
+      const x = column * 64, y = row * 64
+      const seed = (row * 17 + column * 29 + style * 7) % 13
+      context.fillStyle = facade.trim
+      context.fillRect(x, y + 61, 64, style === 3 ? 3 : 1)
+      // 玻璃幕墙与住宅开窗使用不同的窗墙比例和分格。
+      const left = style === 3 ? 2 : style === 1 ? 13 : 15
+      const top = style === 3 ? 3 : 12
+      const width = 64 - left * 2, height = style === 3 ? 53 : 35
+      context.fillStyle = '#5e6060'
+      context.fillRect(x + left - 1, y + top - 2, width + 2, height + 3)
+      const glass = context.createLinearGradient(0, y + top, 0, y + top + height)
+      glass.addColorStop(0, facade.glass[seed % 3])
+      glass.addColorStop(1, facade.glass[(seed + 1) % 3])
+      context.fillStyle = glass
+      context.fillRect(x + left, y + top, width, height)
+      context.fillStyle = style === 3 ? facade.trim : '#b5b0a5'
+      context.fillRect(x + 31, y + top, 2, height)
+      if (style !== 3) {
+        context.fillStyle = facade.trim
+        context.fillRect(x + left - 3, y + top + height, width + 6, 3)
+        if (seed === 2 || seed === 8) {
+          context.fillStyle = 'rgba(209,199,178,.52)'
+          context.fillRect(x + left + 2, y + top + 2, width * .3, height - 4)
+        }
+      }
     }
   }
   const texture = new T.CanvasTexture(canvas)
   texture.colorSpace = T.SRGBColorSpace
   texture.wrapS = T.RepeatWrapping
   texture.wrapT = T.RepeatWrapping
-  texture.anisotropy = 2
+  texture.anisotropy = 4
   return texture
 }
 
@@ -124,7 +167,7 @@ function makeInstances(features, heightAt, boost) {
   return mesh
 }
 
-function makeFootprintMesh(features, heightAt) {
+function makeFootprintMesh(features, heightAt, wallMaterial, roofMaterial) {
   const positions = []
   const colors = []
   const uvs = []
@@ -135,11 +178,13 @@ function makeFootprintMesh(features, heightAt) {
     positions.push(...a, ...b, ...c)
     for (let i = 0; i < 3; i++) colors.push(color[0], color[1], color[2])
   }
-  const pushWallUv = (width, height) => {
-    // 贴图包含 8 × 8 个窗格，按约 3 米窗间距、3.2 米层高计算完整窗格数。
-    const u = Math.max(1, Math.round(width / .3)) / 8
-    const v = Math.max(1, Math.round(height / .32)) / 8
-    uvs.push(0, 0, 0, v, u, v, 0, 0, u, v, u, 0)
+  const pushWallUv = (width, height, style, offset) => {
+    // 每幅贴图包含 4 × 4 个窗格，依照不同立面的柱距和层高铺设。
+    const facade = FACADES[style]
+    const u = Math.max(1, Math.round(width / facade.width)) / 4
+    const v = Math.max(1, Math.round(height / facade.floor)) / 4
+    const u0 = (offset % 4) / 4, v0 = (Math.floor(offset / 4) % 4) / 4
+    uvs.push(u0, v0, u0, v0 + v, u0 + u, v0 + v, u0, v0, u0 + u, v0 + v, u0 + u, v0)
   }
   const pushRoofTriangle = (a, b, c, color) => {
     roofPositions.push(...a, ...b, ...c)
@@ -147,13 +192,19 @@ function makeFootprintMesh(features, heightAt) {
     const scale = .08
     roofUvs.push(a[0] * scale, a[2] * scale, b[0] * scale, b[2] * scale, c[0] * scale, c[2] * scale)
   }
-  for (const feature of features) {
+  const groups = []
+  const ordered = [...features].sort((a, b) => a.facadeStyle - b.facadeStyle)
+  for (const feature of ordered) {
     const base = Number(heightAt(feature.cx, feature.cz)) || 0
     const height = feature.height * HEIGHT_SCALE
     const ring = feature.points.map(([x, z]) => new T.Vector2(x, z))
     if (T.ShapeUtils.isClockWise(ring)) ring.reverse()
-    const wall = feature.height > 40 ? [0.42, 0.57, 0.52] : feature.height > 18 ? [0.55, 0.67, 0.61] : [0.68, 0.74, 0.69]
-    const roof = feature.height > 40 ? [0.32, 0.48, 0.45] : [0.63, 0.69, 0.61]
+    const style = feature.facadeStyle
+    const seed = Math.abs(Math.floor(feature.cx * 37 + feature.cz * 19))
+    const brightness = .78 + (seed % 7) * .032
+    const wall = [brightness, brightness, brightness]
+    const roof = ROOF_TINTS[(seed + style) % ROOF_TINTS.length]
+    const start = positions.length / 3
     for (let i = 0; i < ring.length; i++) {
       const j = (i + 1) % ring.length
       const a = ring[i], b = ring[j]
@@ -161,7 +212,7 @@ function makeFootprintMesh(features, heightAt) {
       const hiA = [a.x, base + height, a.y], hiB = [b.x, base + height, b.y]
       pushTriangle(loA, hiA, hiB, wall)
       pushTriangle(loA, hiB, loB, wall)
-      pushWallUv(a.distanceTo(b), height)
+      pushWallUv(a.distanceTo(b), height, style, seed + i)
     }
     for (const [a, b, c] of T.ShapeUtils.triangulateShape(ring, [])) {
       pushRoofTriangle(
@@ -171,13 +222,18 @@ function makeFootprintMesh(features, heightAt) {
         roof
       )
     }
+    const count = positions.length / 3 - start
+    const previous = groups[groups.length - 1]
+    if (previous?.materialIndex === style) previous.count += count
+    else groups.push({ start, count, materialIndex: style })
   }
   const geometry = new T.BufferGeometry()
   geometry.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
   geometry.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
   geometry.setAttribute('uv', new T.Float32BufferAttribute(uvs, 2))
+  for (const group of groups) geometry.addGroup(group.start, group.count, group.materialIndex)
   geometry.computeVertexNormals()
-  const wallMesh = new T.Mesh(geometry, material(0xffffff, { vertexColors: true, map: windowTexture(), side: T.DoubleSide }))
+  const wallMesh = new T.Mesh(geometry, wallMaterial)
   wallMesh.castShadow = false
   wallMesh.receiveShadow = true
 
@@ -186,7 +242,7 @@ function makeFootprintMesh(features, heightAt) {
   roofGeometry.setAttribute('color', new T.Float32BufferAttribute(roofColors, 3))
   roofGeometry.setAttribute('uv', new T.Float32BufferAttribute(roofUvs, 2))
   roofGeometry.computeVertexNormals()
-  const roofMesh = new T.Mesh(roofGeometry, material(0xffffff, { vertexColors: true, side: T.DoubleSide, roughness: .95 }))
+  const roofMesh = new T.Mesh(roofGeometry, roofMaterial)
   roofMesh.castShadow = false
   roofMesh.receiveShadow = true
 
@@ -196,6 +252,43 @@ function makeFootprintMesh(features, heightAt) {
   return group
 }
 
+// OpenFreeMap 对缺少高度标签的多数轮廓使用 5 米默认值。狭长的大型轮廓
+// 在近景按占地面积给出保守的展示高度，已有高度的轮廓保持原值。
+export function displayBuildingHeight(height, footprint) {
+  if (height !== 5) return height
+  const width = footprint.width * 10, depth = footprint.depth * 10
+  const area = width * depth
+  const ratio = Math.max(width, depth) / Math.max(1, Math.min(width, depth))
+  if (area < 180 || ratio < 1.8 || area > 4000) return height
+  return Math.min(26, 8 + Math.floor(area / 100) * 2)
+}
+
+// 按固定网格合并轮廓，缩放和漫游只绘制相机周围的网格。
+function makeBuildingChunks(features, heightAt) {
+  const cells = new Map()
+  for (const feature of features) {
+    const ix = Math.floor(feature.cx / BUILDING_CHUNK), iz = Math.floor(feature.cz / BUILDING_CHUNK)
+    const key = `${ix}:${iz}`
+    if (!cells.has(key)) cells.set(key, { ix, iz, features: [] })
+    cells.get(key).features.push(feature)
+  }
+  const wall = FACADES.map((facade, style) => {
+    const result = material(0xffffff, { vertexColors: true, map: windowTexture(style), side: T.DoubleSide })
+    result.name = `南昌建筑${facade.name}立面`
+    return result
+  })
+  const roof = material(0xffffff, { vertexColors: true, side: T.DoubleSide, roughness: .95 })
+  const group = new T.Group()
+  const chunks = []
+  for (const { ix, iz, features: rows } of cells.values()) {
+    const mesh = makeFootprintMesh(rows, heightAt, wall, roof)
+    const x = (ix + .5) * BUILDING_CHUNK, z = (iz + .5) * BUILDING_CHUNK
+    chunks.push({ mesh, x, z })
+    group.add(mesh)
+  }
+  return { group, chunks }
+}
+
 /**
  * 远景使用一个实例网格，近景从米制的 [高度, xz 轮廓] 构建合并墙面和屋顶。
  */
@@ -203,7 +296,7 @@ export function createBuildings(rows = [], data = {}, heightAt = () => 0, places
   const root = new T.Group()
   root.name = '南昌公开建筑轮廓'
   const features = []
-  const reserved = places.filter(place => Number.isFinite(place.x) && Number.isFinite(place.z))
+  const reserved = places.filter(place => LANDMARK_BOUNDS[place.id] && Number.isFinite(place.x) && Number.isFinite(place.z))
   const outline = Array.isArray(data?.outline) ? centerAndExtent(data.outline)?.points : null
   for (const row of rows) {
     const heightMeters = Array.isArray(row) ? Number(row[0]) : Number(row?.height)
@@ -212,18 +305,23 @@ export function createBuildings(rows = [], data = {}, heightAt = () => 0, places
     const footprint = centerAndExtent(flat)
     if (!footprint || (outline && !insideRing(outline, footprint.cx, footprint.cz))) continue
     if (footprint.width < .35 || footprint.depth < .35) continue
-    // 地标模型在 atlas 中统一缩放到约 7–10 个场景单位。此前误用 120
-    // 会把中心城区整片建筑删掉，近景看起来又回到了平面底图。
-    if (reserved.some(({ x, z }) => overlaps(footprint, x, z, LANDMARK_CLEARANCE))) continue
-    features.push({
+    // 仅去除与独立地标模型相交的轮廓，保留周围街区与其他景点的建筑。
+    if (reserved.some(({ id, x, z }) => {
+      const [halfX, halfZ] = LANDMARK_BOUNDS[id]
+      return footprint.minX <= x + halfX && footprint.maxX >= x - halfX
+        && footprint.minZ <= z + halfZ && footprint.maxZ >= z - halfZ
+    })) continue
+    const feature = {
       ...footprint,
       width: Math.min(MAX_FOOTPRINT, Math.max(1.2, footprint.width)),
       depth: Math.min(MAX_FOOTPRINT, Math.max(1.2, footprint.depth)),
-      height: Math.max(1, Math.min(720, heightMeters))
-    })
+      height: displayBuildingHeight(Math.max(1, Math.min(720, heightMeters)), footprint)
+    }
+    feature.facadeStyle = buildingFacadeStyle(feature)
+    features.push(feature)
   }
   const far = makeInstances(features, heightAt, FAR_HEIGHT_BOOST)
-  const near = makeFootprintMesh(features, heightAt)
+  const { group: near, chunks } = makeBuildingChunks(features, heightAt)
   root.add(far, near)
   near.visible = false
   root.userData.count = features.length
@@ -233,18 +331,23 @@ export function createBuildings(rows = [], data = {}, heightAt = () => 0, places
     const close = firstPerson || distance < 5200
     far.visible = !close
     near.visible = close
+    if (!close) return
+    const radius = firstPerson ? 65 : Math.max(85, Math.min(4000, distance * 1.6 + 60))
+    for (const chunk of chunks) {
+      const dx = Math.max(0, Math.abs(chunk.x - x) - BUILDING_CHUNK / 2)
+      const dz = Math.max(0, Math.abs(chunk.z - z) - BUILDING_CHUNK / 2)
+      chunk.mesh.visible = dx * dx + dz * dz <= radius * radius
+    }
   }
 
   function dispose() {
+    const materials = new Set()
     root.traverse(node => {
       if (!node.isMesh) return
       node.geometry?.dispose?.()
-      if (Array.isArray(node.material)) node.material.forEach(item => item.dispose?.())
-      else {
-        node.material?.map?.dispose?.()
-        node.material?.dispose?.()
-      }
+      for (const item of Array.isArray(node.material) ? node.material : [node.material]) if (item) materials.add(item)
     })
+    for (const item of materials) { item.map?.dispose?.(); item.dispose?.() }
     root.clear()
     cells.clear()
   }

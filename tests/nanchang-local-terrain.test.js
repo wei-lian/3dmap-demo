@@ -21,7 +21,8 @@ test('南昌近景地表使用同一投影并在卸载时释放资源', async ()
   globalThis.document = { createElement: () => ({ getContext: () => context }) }
   globalThis.fetch = async url => ({ ok: true, json: async () => url.includes('landuse')
     ? [['residential', [-50, -50, 50, -50, 50, 50, -50, 50]]]
-    : { roads: [[2, [-100, 0, 100, 0]]], streams: [], lakes: [] } })
+    : url.includes('buildings') ? [[12, [-20, -20, 20, -20, 20, 20, -20, 20]]]
+      : { roads: [[2, [-100, 0, 100, 0]]], streams: [], lakes: [] } })
   try {
     const layer = createLocalTerrainLayer()
     const material = new T.MeshBasicMaterial({ map: new T.Texture() })

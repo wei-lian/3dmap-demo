@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { city, districts, places, streets, panoramas, panoramaSources, nanchangPlaces, nanchangRoads, nanchangDistricts, project } from '../src/views/nanchang/places.js'
+import { city, districts, places, streets, panoramas, panoramaSources, verifiedPanoramaScenes, nanchangPlaces, nanchangRoads, nanchangDistricts, project } from '../src/views/nanchang/places.js'
 import { tileXY, tileUrl } from '../src/views/nanchang/amap-tiles.js'
 import { osmRoads } from '../src/views/nanchang/osm-roads.js'
 
@@ -40,10 +40,23 @@ test('南昌同时保留 360 地图实景入口', () => {
   assert.equal(panoramaSources[0].href, panoramas[0].href)
   assert.match(panoramaSources[1].href, /m\.map\.360\.cn\/m\/panorama\/index/)
   assert.match(panoramaSources[1].href, /city=%E5%8D%97%E6%98%8C%E5%B8%82/)
-  assert.match(nanchangPlaces.find(place => place.id === 'tengwang').panorama360Href, /pid=fca2b796423f1260&pano=1/)
-  assert.match(nanchangPlaces.find(place => place.id === 'jinfeng').panorama360Href, /pid=fc331fd0323b70df&pano=1/)
-  assert.match(nanchangPlaces.find(place => place.id === 'shengjin').panorama360Href, /pid=61102cfb1818ca87&pano=1/)
+  assert.equal(nanchangPlaces.find(place => place.id === 'tengwang').panorama360Href, 'https://www.kuleiman.com/121841/index.html?m=360')
+  assert.equal(nanchangPlaces.find(place => place.id === 'jinfeng').panorama360Href, 'https://720yun.com/t/bc4jkpew5O5?scene_id=4316270')
+  assert.equal(nanchangPlaces.find(place => place.id === 'shengjin').panorama360Href, 'https://720yun.com/t/b79jOgyOky4?scene_id=3350304')
   assert.equal(nanchangPlaces.find(place => place.id === 'meiling').panorama360Href, panoramaSources[1].href)
+})
+
+test('南昌全景入口保留目录出处、场景名称和位置不确定性', () => {
+  for (const [id, scene] of Object.entries(verifiedPanoramaScenes)) {
+    const place = nanchangPlaces.find(item => item.id === id)
+    assert.equal(place.panorama360SceneName, scene.name)
+    assert.equal(place.panorama360DirectoryHref, scene.directoryHref)
+    assert.match(scene.directoryHref, /m\.map\.360\.cn\/m\/search\/map_detail\/pid=/)
+    assert.ok(scene.sourceCoordinate.every(Number.isFinite))
+    assert.match(place.panorama360LocationNote, /目录.*坐标/)
+    assert.match(place.panorama360AvailabilityNote, /外部站点/)
+  }
+  assert.equal(nanchangPlaces.find(place => place.id === 'meiling').panorama360SceneName, '南昌市景点全景目录')
 })
 
 test('高德底图瓦片覆盖南昌中心并保留道路样式', () => {

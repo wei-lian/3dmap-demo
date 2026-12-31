@@ -4,16 +4,18 @@ import { useRouter } from 'vue-router'
 import * as T from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { PointerLockControls } from 'three/examples/jsm/controls/PointerLockControls.js'
-import { city, project, nanchangPlaces, nanchangRoads, nanchangDistricts, panoramas, panoramaSources } from './places.js'
+import { city, project, nanchangPlaces, nanchangRoads, nanchangDistricts, panoramas, panoramaSources, verifiedPanoramaScenes } from './places.js'
 import { loadAmapTexture } from './amap-tiles.js'
 import { osmRoads } from './osm-roads.js'
 import { peripheralRoads } from './peripheral-roads.js'
 import { createBuildings } from './buildings.js'
-import { createBlocks } from './blocks.js'
-import { createDetailedLandmark } from './landmarks.js'
+import { createDetailedLandmark, DETAILED_LANDMARK_IDS } from './landmarks.js'
+import { landmarkObstacles, landmarkGreenExclusion, insideLandmarkObstacles, chooseWalkSpawn } from './landmark-collision.js'
+import { createGreenTrees } from './green-trees.js'
 import { shadeTerrain, terrainEdge } from './terrain-edge.js'
 import { overviewFrame } from './overview-frame.js'
 import { createLocalTerrainLayer } from './local-terrain.js'
+import { createTerrainSampler } from './terrain-sampler.js'
 import { loadNanchangElevation } from '../../../scripts/nanchang/elevation-reader.js'
 import boundaryGeo from './nanchang-boundary.json'
 import './atlas.scss'
@@ -24,11 +26,12 @@ const layersOpen = ref(false)
 const host = ref()
 const mapOverlay = ref()
 const selected = ref(null)
+const hasDetailedModel = computed(() => !!selected.value &&
+  (DETAILED_LANDMARK_IDS.includes(selected.value.id) || selected.value.id === 'wangteng-park'))
 const query = ref('')
 const firstPerson = ref(false)
-const panoramaMode = ref(false)
-const panoramaPlace = ref(null)
-const panoramaSource = ref(panoramaSources[0])
+const referenceScenes = [...new Map(Object.entries(verifiedPanoramaScenes)
+  .map(([placeId, scene]) => [scene.href, { ...scene, placeId }])).values()]
 // 三维地形作为总览默认底图，高德与卫星图层按需叠加参照。
 const amapStyle = ref(7)
 const amapLoading = ref(false)
@@ -37,8 +40,8 @@ const collapsed = ref(false)
 const loading = ref(true)
 const error = ref('')
 const modeText = computed(() => firstPerson.value ? '第一视角漫游' : '城市总览')
-// 总览默认突出地形、道路与景点，建筑和影像可在图层中单独开启。
-const layers = ref({ base: true, amap: false, roads: true, blocks: false, landmarks: true, labels: true })
+// 总览突出地形，靠近街区时显示公开建筑轮廓，可在图层中关闭。
+const layers = ref({ base: true, amap: false, roads: true, blocks: true, landmarks: true, labels: true })
 const filteredPlaces = computed(() => {
   const q = query.value.trim()
   return q ? nanchangPlaces.filter(place => `${place.name}${place.category}${place.description}`.includes(q)) : nanchangPlaces
@@ -56,9 +59,10 @@ function placePreview(place) {
 let renderer, scene, camera, orbit, pointer, raf, raycaster, pointerDown, disposed = false
 let landmarkRoot, markerRoot, roadsRoot, baseRoot, waterRoot, amapRoot, amapMesh, terrainMesh
 let buildingLayer
-let blocksLayer
+let greenTrees
 let localTerrain
 let elevationSample = null
+let terrainSample = null
 let reliefTexture = null
 let surfaceGeometry = null
 let districtLabels = []
@@ -71,6 +75,8 @@ const districtLabelOffsets = {
   '安义县': [0, -22], '进贤县': [0, 20]
 }
 const interactive = []
+const landmarkCollisionBoxes = []
+const landmarkGreenExclusions = []
 const walkSky = new T.Color(0xbcdce5)
 
 function labelSprite(text, color = '#e7f6ef') {
@@ -243,23 +249,24 @@ const CITY_HULL = convexHull(CITY_OUTLINE)
 
 // 以赣江河谷和梅岭山地为主的程序化高程，保留南昌平原城市的低起伏特征。
 function cityHeight(x, z) {
+  return terrainSample?.(x, z) ?? rawCityHeight(x, z)
+}
+
+function rawCityHeight(x, z) {
   const riverCut = 3.6 * Math.exp(-((x + 820) ** 2) / (2 * 280 ** 2))
   const meiling = 68 * Math.exp(-(((x + 1850) / 1150) ** 2 + ((z + 850) / 760) ** 2) / 2)
   const northHills = 22 * Math.exp(-(((x - 780) / 1500) ** 2 + ((z + 2050) / 1200) ** 2) / 2)
   const southRidges = 10 * Math.exp(-(((x - 1650) / 1400) ** 2 + ((z - 1950) / 1000) ** 2) / 2)
   const undulation = 1.2 * Math.sin(x * .0021) * Math.cos(z * .0017) + .6 * Math.sin((x + z) * .003)
   const procedural = 1.8 + meiling + northHills + southRidges + undulation - riverCut
-  // AWS Terrarium 高程按南昌局部投影采样。主城区按原始比例表达，
-  // 65 米以上山地做温和的垂向增强，让梅岭在市域尺度也能看出起伏。
+  // AWS Terrarium 高程按南昌局部投影采样。水平和垂直均为每单位 10 米，
+  // 让第一视角中的远山保持真实的地平线角度。
   const lon = city.center.lon + x / 9670
   const lat = city.center.lat - z / 11085
   const dem = elevationSample?.(lon, lat)
   if (Number.isFinite(dem)) {
     const height = Math.max(0, dem)
-    // 南昌平原落差较小，按 1:10 的场景比例会在市域总览中被压平。
-    // 公开 DEM 仍按同一套采样使用，只对垂向做展示级增强，建筑、道路、河湖
-    // 都调用这个函数，因此不会出现图层各自悬空的情况。
-    return .4 + height * .11 + Math.max(0, height - 65) * .34
+    return .4 + height * .1
   }
   return Math.max(.4, procedural * 1.16)
 }
@@ -403,6 +410,7 @@ function makeDistrictBoundaries() {
 function addCityBase() {
   baseRoot = new T.Group()
   const geometry = shadeTerrain(surfaceGeometry || makeTerrainSurface())
+  terrainSample = createTerrainSampler(geometry, surfaceGeometry ? 20 : 128)
   // Cartographic color is independent of the bright scene lights used for
   // buildings. The vertex shading still follows the real terrain normals.
   const terrain = new T.Mesh(geometry, new T.MeshBasicMaterial({
@@ -542,20 +550,6 @@ async function loadNanchangBuildingLayer() {
   }
 }
 
-// 用土地利用面编译出的示意街坊补足没有公开逐栋轮廓的城市片区，
-// 与真实建筑轮廓分成独立 LOD，近景不会把示意块误当成实测建筑。
-async function loadNanchangBlocksLayer() {
-  if (!scene) return
-  try {
-    const response = await fetch('/nanchang/blocks.bin')
-    if (!response.ok) throw new Error(`南昌街坊数据 ${response.status}`)
-    blocksLayer = createBlocks(await response.arrayBuffer(), cityHeight, nanchangPlaces)
-    scene.add(blocksLayer.root)
-  } catch (cause) {
-    console.warn('南昌示意街坊暂时不可用', cause)
-  }
-}
-
 // OSM 中心线补足市域道路骨架。主街保留现有展示样式，中心线用于把城市边界内的
 // 真实弯道、立交和外围连接道路补到总览层，几何仍属于公开参考数据。
 function makeOsmRoadNetwork() {
@@ -606,9 +600,13 @@ function makeLandmark(place) {
   const detail = place.id === 'wangteng-park' ? null : createDetailedLandmark(place.id)
   if (detail) {
     // Local models are authored in metres. The city uses one unit per 10 m.
-    const scale = place.id === 'shengjin' ? .025 : .036
+    const scale = place.id === 'bayi-museum' ? .1 : place.id === 'shengjin' ? .025 : .036
     detail.scale.setScalar(scale)
     group.add(detail)
+    landmarkCollisionBoxes.push(...landmarkObstacles(group, group.position.y))
+    const front = place.id === 'tengwang' ? 'east' : ['bayi-museum', 'nanchang-star'].includes(place.id) ? 'south' : 'none'
+    const exclusion = landmarkGreenExclusion(group, front)
+    if (exclusion) landmarkGreenExclusions.push(exclusion)
     interactive.push(group)
   }
   return group
@@ -687,6 +685,9 @@ async function addCity() {
   sun.position.set(-4200, 7200, 2800)
   scene.add(hemi, sun)
   addCityBase()
+  greenTrees = createGreenTrees(cityHeight)
+  scene.add(greenTrees.root)
+  greenTrees.load()
   amapRoot = new T.Group()
   scene.add(amapRoot)
   // 高德影像是可选参照层。首屏不请求它，让地形和建筑先完成可见的三维总览，
@@ -696,7 +697,6 @@ async function addCity() {
   scene.add(roadsRoot)
   // 公开建筑轮廓由 buildings.js 统一构建，并按视距切换远近 LOD。
   loadNanchangBuildingLayer()
-  loadNanchangBlocksLayer()
   landmarkRoot = new T.Group()
   markerRoot = new T.Group()
   for (const place of nanchangPlaces) landmarkRoot.add(makeLandmark(place))
@@ -783,7 +783,8 @@ function animate() {
     if (keys.has('KeyA') || keys.has('ArrowLeft')) pointer.moveRight(-speed)
     if (keys.has('KeyD') || keys.has('ArrowRight')) pointer.moveRight(speed)
     // 建筑层异步到达后仍使用同一套公开轮廓做轻量碰撞，避免第一视角穿入楼体。
-    if (buildingLayer?.blocked?.(camera.position.x, camera.position.z, .25) || blocksLayer?.blocked?.(camera.position.x, camera.position.z, .25)) {
+    if (buildingLayer?.blocked?.(camera.position.x, camera.position.z, .02)
+      || insideLandmarkObstacles(landmarkCollisionBoxes, camera.position.x, camera.position.z)) {
       camera.position.x = previousX
       camera.position.z = previousZ
     }
@@ -801,8 +802,17 @@ function animate() {
     landmarkRoot.traverse(node => { if (node.isSprite) node.visible = false })
   }
   if (!overviewLabels) districtLabels.forEach(label => { label.hidden = true })
-  // 总览默认隐藏建筑，漫游时显示公开轮廓并使用碰撞检测避让。
+  // 总览隐藏建筑，街区和漫游显示公开轮廓并按网格裁剪。
   const viewDistance = camera.position.distanceTo(orbit.target)
+  if (greenTrees) {
+    greenTrees.root.visible = layers.value.base && !layers.value.amap
+    if (greenTrees.root.visible) greenTrees.update(
+      firstPerson.value ? camera.position.x : orbit.target.x,
+      firstPerson.value ? camera.position.z : orbit.target.z,
+      firstPerson.value ? 0 : viewDistance,
+      landmarkGreenExclusions
+    )
+  }
   const detailActive = localTerrain?.update(
     firstPerson.value ? camera.position.x : orbit.target.x,
     firstPerson.value ? camera.position.z : orbit.target.z,
@@ -814,11 +824,7 @@ function animate() {
   if (camera.near !== near) { camera.near = near; camera.updateProjectionMatrix() }
   if (buildingLayer) {
     buildingLayer.update(camera.position.x, camera.position.z, viewDistance, firstPerson.value)
-    buildingLayer.root.visible = firstPerson.value || (layers.value.blocks && viewDistance < 2200)
-  }
-  if (blocksLayer) {
-    blocksLayer.update(orbit.target.x, orbit.target.z, viewDistance, firstPerson.value)
-    if (!layers.value.blocks || viewDistance >= 2200) blocksLayer.root.visible = false
+    buildingLayer.root.visible = layers.value.blocks && (firstPerson.value || viewDistance < 950)
   }
   updateDistrictLabels()
   scene.background = firstPerson.value ? walkSky : null
@@ -964,7 +970,6 @@ function toggleLayer(name) {
   if (name === 'roads' && roadsRoot) roadsRoot.visible = layers.value.roads
   if (name === 'blocks') {
     if (buildingLayer) buildingLayer.root.visible = layers.value.blocks
-    if (blocksLayer) blocksLayer.root.visible = layers.value.blocks
   }
   if (name === 'landmarks' && landmarkRoot) landmarkRoot.visible = layers.value.landmarks
   if (name === 'labels') setLabelsVisible(layers.value.labels)
@@ -983,14 +988,22 @@ function enterFirstPerson(place = selected.value || nanchangPlaces[0]) {
   const grade = cityHeight(place.x, place.z)
   // The map uses one scene unit per 10 metres. Start outside the landmark
   // and keep the eye at a human height above the local ground.
-  const radii = ['tengwang', 'shengjin'].includes(place.id) ? [18, 22, 25, 30] : [8, 12, 18, 25]
-  const spawnCandidates = radii.flatMap(radius =>
-    Array.from({ length: 8 }, (_, i) => [Math.cos(i * Math.PI / 4) * radius, Math.sin(i * Math.PI / 4) * radius]))
-  const spawn = spawnCandidates.find(([dx, dz]) =>
-    !buildingLayer?.blocked?.(place.x + dx, place.z + dz, .3) && !blocksLayer?.blocked?.(place.x + dx, place.z + dz, .3)) || spawnCandidates[0]
+  const radii = place.id === 'bayi-museum' ? [8, 12, 16, 20, 25]
+    : place.id === 'nanchang-star' ? [30, 36, 42, 50]
+    : ['tengwang', 'shengjin', 'bayi-square', 'wangteng-park'].includes(place.id) ? [18, 22, 25, 30] : [8, 12, 18, 25]
+  // 展馆与摩天轮从正面起步，其余地标优先从东侧接近。
+  const frontAngle = ['bayi-museum', 'nanchang-star'].includes(place.id) ? Math.PI / 2 : 0
+  const angles = [0, 1, -1, 2, -2, 3, -3, 4]
+  const spawnCandidates = angles.flatMap(i => radii.map(radius => {
+    const angle = frontAngle + i * Math.PI / 4
+    return [Math.cos(angle) * radius, Math.sin(angle) * radius]
+  }))
+  const modeled = ['tengwang', 'wangteng-park', 'shengjin', 'bayi-square', 'bayi-museum', 'nanchang-star'].includes(place.id)
+  const spawn = chooseWalkSpawn(place.x, place.z, spawnCandidates,
+    (x, z, margin) => !!buildingLayer?.blocked?.(x, z, margin), landmarkCollisionBoxes, modeled)
   const spawnX = place.x + spawn[0], spawnZ = place.z + spawn[1]
   camera.position.set(spawnX, cityHeight(spawnX, spawnZ) + .17, spawnZ)
-  camera.lookAt(place.x, grade + (radii[0] === 18 ? 2 : .7), place.z)
+  camera.lookAt(place.x, grade + (place.id === 'nanchang-star' ? 8 : place.id === 'bayi-museum' ? 1.1 : radii[0] === 18 ? 2 : .7), place.z)
   setLabelsVisible(false)
   // 部分内嵌浏览器禁用 Pointer Lock，使用画布鼠标移动作为兼容后备。
   firstPerson.value = true
@@ -1012,19 +1025,6 @@ function toggleFirstPerson() {
   if (firstPerson.value) exitFirstPerson()
   else enterFirstPerson()
 }
-function openPanorama(place = selected.value, source = panoramaSources[0]) {
-  panoramaPlace.value = place || null
-  // 已有 360 深链接时直达景点，否则打开南昌景点全景目录。
-  panoramaSource.value = source.id === '360map' && place?.panorama360Href
-    ? { ...source, href: place.panorama360Href, name: `360 地图 · ${place.name}全景` }
-    : source
-  panoramaMode.value = true
-}
-function closePanorama() {
-  panoramaMode.value = false
-  panoramaPlace.value = null
-  panoramaSource.value = panoramaSources[0]
-}
 function switchCity(city) {
   router.push({ name: city, query: { year: 2026 } })
 }
@@ -1044,7 +1044,7 @@ onBeforeUnmount(() => {
   pointer?.dispose?.()
   orbit?.dispose()
   buildingLayer?.dispose?.()
-  blocksLayer?.dispose?.()
+  greenTrees?.dispose()
   localTerrain?.dispose()
   renderer?.dispose()
   renderer?.domElement.remove()
@@ -1100,27 +1100,31 @@ onBeforeUnmount(() => {
           <p v-if="!filteredRoads.length" class="atlas-empty">未找到街道</p>
         </div>
         <div v-if="!query && section === '实景全景'" class="panel-panoramas">
-          <span>720°实景参考</span>
-          <a v-for="panorama in panoramas" :key="panorama.id" :href="panorama.href" target="_blank" rel="noopener">{{ panorama.name }} <i>↗</i></a>
-          <button class="source-open" @click="openPanorama(selected, panoramaSources[1])">打开 360 地图南昌全景</button>
+          <span>景点全景</span>
+          <p>缩略图为地图模型预览，点击打开站外全景。</p>
+          <div class="panorama-cards">
+            <a v-for="scene in referenceScenes" :key="scene.href" class="panorama-card" :href="scene.href" target="_blank" rel="noopener">
+              <img :src="`/nanchang/previews/${scene.placeId}.webp`" alt="" loading="lazy" />
+              <b>{{ scene.name }} <i>↗</i></b>
+            </a>
+          </div>
+          <a v-for="panorama in panoramas" :key="panorama.id" class="panorama-source" :href="panorama.href" target="_blank" rel="noopener">{{ panorama.name }} <i>↗</i></a>
+          <a class="panorama-source" :href="panoramaSources[1].href" target="_blank" rel="noopener">360 地图南昌景点目录 <i>↗</i></a>
         </div>
       </template>
     </aside>
     <aside v-if="selected && !firstPerson" class="nanchang-detail glass">
       <button class="detail-close" @click="selected = null">×</button>
-      <small>{{ selected.category }}</small><h2>{{ selected.name }}</h2><p>{{ selected.description }}</p><p class="detail-note">{{ selected.detail }}</p>
+      <small>{{ selected.category }}</small><h2>{{ selected.name }}</h2><p>{{ selected.description }}</p>
+      <p class="detail-note">{{ hasDetailedModel ? selected.detail : '当前显示地形与可用的公开建筑轮廓，此景点尚未制作独立细化模型。' }}</p>
       <button class="detail-walk" @click="enterFirstPerson(selected)">从这里进入第一视角</button>
-      <button class="detail-pano-mode" @click="openPanorama(selected)">用原始 720 全景对照</button>
-      <button class="detail-pano-mode" @click="openPanorama(selected, panoramaSources[1])">用 360 地图全景对照</button>
-      <a class="detail-pano" :href="selected.panoramaHref" target="_blank" rel="noopener">打开南昌全景地图 · {{ selected.panoramaCount }} 个机位 ↗</a>
+      <a class="detail-pano-mode" :href="selected.panorama360Href" target="_blank" rel="noopener">{{ selected.panorama360SceneName }} ↗</a>
+      <a class="detail-pano-mode" :href="selected.panoramaHref" target="_blank" rel="noopener">打开 720 云南昌航拍全景 ↗</a>
+      <p class="detail-note">全景由外部站点提供，部分场景可能需要付费。</p>
+      <a v-if="selected.panorama360DirectoryHref !== panoramaSources[1].href" class="detail-pano" :href="selected.panorama360DirectoryHref" target="_blank" rel="noopener">查看 360 地图目录条目 ↗</a>
     </aside>
     <div class="nanchang-hud glass"><span class="hud-dot"></span><b>{{ modeText }}</b><small v-if="firstPerson">WASD / 方向键移动 · 鼠标转向 · Esc 退出</small><small v-else>拖动旋转 · 滚轮缩放 · 点击地标查看详情</small></div>
     <div v-if="loading || error" class="nanchang-status glass">{{ error || '正在构建南昌市三维地图…' }}</div>
-    <section v-if="panoramaMode" class="pano-overlay" :aria-label="panoramaSource.name">
-      <div class="pano-overlay__bar"><strong>{{ panoramaSource.name }} · {{ panoramaPlace?.name || '南昌市域' }}</strong><span>{{ panoramaSource.note }}，保留原始实景播放器</span><button @click="closePanorama">返回三维地图</button></div>
-      <iframe :src="panoramaSource.href" :title="panoramaSource.name" allow="fullscreen; gyroscope; accelerometer" loading="lazy"></iframe>
-      <a class="pano-overlay__fallback" :href="panoramaSource.href" target="_blank" rel="noopener">若内嵌页面未加载，打开 {{ panoramaSource.name }} ↗</a>
-    </section>
     <footer class="nanchang-footer">列表缩略图为地形地图预览 · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap 贡献者</a> · <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener">地形高程数据</a></footer>
   </main>
 </template>
