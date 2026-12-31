@@ -5,6 +5,7 @@ import { blockPrototype, cityBlocks, grade } from './city-blocks.js'
 import { reserved } from './local-sites.js'
 import { landWindow } from './street-plan.js'
 import { release } from './viewer.js'
+import { planActivity } from '../city-life/plan-activity.js'
 
 // 在离屏画布标出道路和水系禁种区。其余碰撞只查小范围像元，避免逐树遍历全市轮廓。
 function occupancy(area,limit) {
@@ -44,15 +45,18 @@ function occupancy(area,limit) {
 // 市域近景和街区远景共用布置：先占用测绘轮廓与存量建筑，再沿道路补空地和林带。
 export function districtDetails(area,limit,buildings,blocks,coverAt,exclude=0) {
   const {x,z,streets}=area
-  const occupied=occupancy(area,limit),trees=[],houses=[]
+  const occupied=occupancy(area,limit),trees=[],houses=[],sites=[]
   const outside=(a,b,r)=>Math.max(Math.abs(a),Math.abs(b))>exclude+r||!exclude
   const inRange=(a,b)=>Math.max(Math.abs(a),Math.abs(b))<limit
   const protectedSite=(a,b,r)=>!exclude&&reserved((a+x)/1000,(b+z)/1000,r/1000)
-  function home(a,b,w,d,h,yaw,kind,source){
+  function home(a,b,w,d,h,yaw,kind,source,ring){
     const r=Math.max(w,d)*.5
     if(!inRange(a,b)||!outside(a,b,r)||protectedSite(a,b,r))return
     if(!source&&occupied(a,b,r+1))return
     occupied(a,b,r,true)
+    const c=Math.cos(yaw),s=Math.sin(yaw)
+    sites.push({ring:ring||[[-w/2,-d/2],[w/2,-d/2],[w/2,d/2],[-w/2,d/2]]
+      .map(([u,v])=>[a+c*u+s*v,b-s*u+c*v])})
     if(!source||exclude)houses.push([a,b,w,d,h,yaw,kind])
   }
   for(const [h,pts] of buildings){
@@ -61,7 +65,9 @@ export function districtDetails(area,limit,buildings,blocks,coverAt,exclude=0) {
     for(let i=0;i<pts.length;i+=2){
       l=Math.min(l,pts[i]);t=Math.min(t,pts[i+1]);r=Math.max(r,pts[i]);b=Math.max(b,pts[i+1])
     }
-    home((l+r)/2-x,(t+b)/2-z,r-l,b-t,h||9,0,0,true)
+    const ring=[]
+    for(let i=0;i+1<pts.length;i+=2)ring.push([pts[i]-x,pts[i+1]-z])
+    home((l+r)/2-x,(t+b)/2-z,r-l,b-t,h||9,0,0,true,ring)
   }
   const bin=new DataView(blocks)
   for(let i=0;i<bin.byteLength;i+=16){
@@ -111,7 +117,7 @@ export function districtDetails(area,limit,buildings,blocks,coverAt,exclude=0) {
       if(noise(i,j-40)<(wood?.55:grove?.36:.027))tree(a,b,i+19*j,wood)
     }
   }
-  return {trees,houses}
+  return {trees,houses,sites}
 }
 
 // 复用同类建筑的几何和材质。外景以米为单位，市域父节点会再换算为千米。
@@ -167,7 +173,7 @@ function contactShadows(rows,elevation){
 // 镜头停稳后再生成附近的林带和稀疏街坊。窗口移动到边缘才换批次，始终只保留一组。
 export function cityScenery(homes,terrain,blocks,invalidate){
   const base=cityBlocks(homes,terrain.height,blocks)
-  let active,timer,center,pending
+  let active,activity,timer,center,pending
   function clearPending(){
     clearTimeout(timer)
     pending=null
@@ -176,21 +182,28 @@ export function cityScenery(homes,terrain,blocks,invalidate){
     clearPending()
     base.root.visible=false
   }
-  function update(x,z,distance){
+  function updateLife(distance,playing){
+    if(!activity)return false
+    const near=distance<.9
+    activity.root.visible=near
+    activity.update(performance.now()/1000,!playing||!near)
+    return near&&playing
+  }
+  function update(x,z,distance,playing=true){
     base.update(x,z,distance)
     if(distance>2.3){
       clearPending()
       if(active)active.visible=false
-      return
+      return false
     }
     const a=x*1000,b=z*1000
-    const close=pt=>pt&&Math.max(Math.abs(a-pt[0]),Math.abs(b-pt[1]))<340
+    const close=pt=>pt&&Math.max(Math.abs(a-pt[0]),Math.abs(b-pt[1]))<(distance<.9?145:340)
     if(close(center)){
       clearPending()
       active.visible=true
-      return
+      return updateLife(distance,playing)
     }
-    if(close(pending))return
+    if(close(pending))return updateLife(distance,playing)
     clearPending()
     pending=[a,b]
     timer=setTimeout(()=>{
@@ -201,16 +214,25 @@ export function cityScenery(homes,terrain,blocks,invalidate){
       if(rows.houses.length||rows.trees.length)next.add(contactShadows(rows,elevation))
       next.position.set(x,0,z)
       next.scale.setScalar(.001)
+      activity?.dispose()
       release(active)
       active=next
+      // Use the same metre-based coordinates and actual building footprints
+      // as the district meshes. Ground height follows the atlas triangle grid.
+      const plan={...region,sites:rows.sites,keepClear:(u,v)=>region.wet(u,v)}
+      activity=planActivity(plan,(u,v)=>elevation(u,v)+.045)
+      activity.root.visible=false
+      next.add(activity.root)
       center=pending
       pending=null
       base.root.add(next)
       invalidate()
     },145)
+    return updateLife(distance,playing)
   }
-  return {root:base.root,update,hide,dispose(){
+  return {root:base.root,update,hide,invalidate,dispose(){
     clearPending()
+    activity?.dispose()
     release(active)
     base.dispose()
   }}

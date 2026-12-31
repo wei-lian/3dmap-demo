@@ -91,7 +91,9 @@ function refresh(camera,controls,mode){
     renderLabels(camera,distance,layers.value,inset(),foot(),road.value,selectedPoi.value)
     nearby.update(target.x,target.z,distance)
     if(layers.value.blocks&&distance<32)loadBlocks()
-    if(layers.value.blocks&&distance<32)buildings?.update(target.x,target.z,distance)
+    if(layers.value.blocks&&distance<32){
+      if(buildings?.update(target.x,target.z,distance,motion.active.value))stage?.invalidate()
+    }
     else buildings?.hide()
   }
   if(!needle.value||!ruler.value)return
@@ -307,7 +309,7 @@ async function navigate(){
       views.value=detail.views
       stops.value=detail.stops||modeStops[place.id]
       if(detail.center)place.center=detail.center
-      stage.show(model,place.id,surroundings(place,model,planSize(place.id),terrain.data,homes,blocks))
+      stage.show(model,place.id,surroundings(place,model,planSize(place.id),terrain.data,homes,blocks),stops.value)
       view.value=0
       stage.move(orbitView(0),false)
       enterWalk(thirdOnArrival)

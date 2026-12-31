@@ -3,9 +3,12 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { weatherLight } from './weather.js'
 import { finishes } from './finishes.js'
 import { planSize } from './local-sites.js'
+import { siteActivity } from './site-activity.js'
 
 // All locations share a single WebGL context. Release each site on departure.
 export function release(root) {
+  root?.userData.activity?.dispose()
+  if (root?.userData) delete root.userData.activity
   const resources=new Set()
   root?.traverse(o=>{
     if(o.isInstancedMesh)resources.add(o)
@@ -61,7 +64,7 @@ export function viewer(host,onChange=()=>{}){
   scene.add(sky,sun,sun.target)
   const climate=weatherLight(scene,sun,sky,canvas)
   let art,background,walking=false,saved,orbit=false,last=0
-  let current,id,frame,anim,disposed=false,bounds,view,aspect,mode='city',offset=0,bottom=0
+  let current,id,frame,anim,disposed=false,bounds,view,aspect,mode='city',offset=0,bottom=0,lastActivityShadow=0
   // 远处逐步抬高视线。切换机位也必须先按目标距离更新限制，避免沿用上一次缩放的俯角。
   function streetAngle(distance){
     return 1.515-.49*T.MathUtils.smoothstep(distance,120,520)-.36*T.MathUtils.smoothstep(distance,520,1400)
@@ -89,12 +92,23 @@ export function viewer(host,onChange=()=>{}){
     camera.updateProjectionMatrix()
     camera.updateMatrixWorld()
     if(!walking)onChange(camera,controls,mode,renderer)
-    art?.update(camera,climate.state.day,climate.state.weather,walking||distance<95)
+    art?.update(camera,climate.state.day,climate.state.weather,walking||distance<95,t/1000)
+    const activity=current?.userData.activity
+    const nearby=!!activity&&(walking||distance<240)
+    if(nearby){
+      activity.update(t/1000,!climate.state.playing)
+      // The site uses a cached shadow map. Refresh moving actors' shadows at a
+      // lower rate than the view to keep their feet and vehicles grounded.
+      if(climate.state.playing&&t-lastActivityShadow>=85){
+        renderer.shadowMap.needsUpdate=true
+        lastActivityShadow=t
+      }
+    }
     if(walking&&Math.hypot(camera.position.x-sun.target.position.x,camera.position.z-sun.target.position.z)>16)
       shadows(48,camera.position)
     const rain=climate.update(camera,mode==='city',walking,distance)
     renderer.render(scene,camera)
-    if(rotating||rain)invalidate()
+    if(rotating||rain||(nearby&&climate.state.playing))invalidate()
   }
   function invalidate(){if(!disposed&&!frame)frame=requestAnimationFrame(render)}
   function cancel(){cancelAnimationFrame(anim)}
@@ -159,7 +173,7 @@ export function viewer(host,onChange=()=>{}){
     climate.apply(current,mode==='city')
     invalidate()
   }
-  function show(root,siteId,around){
+  function show(root,siteId,around,stops=[]){
     cancel()
     disposeArt()
     if(current)scene.remove(current)
@@ -180,6 +194,10 @@ export function viewer(host,onChange=()=>{}){
       bounds=id==='street'?306:Math.max(size.x,size.z)*.7
       art=finishes(root,id,planSize(id),invalidate,renderer,around)
       scene.add(art.group,art.dome)
+      try {
+        const activity=siteActivity(root,stops)
+        if(activity){root.userData.activity=activity;root.add(activity.root)}
+      } catch(error){console.warn('景区访客暂不可用',error)}
       background=around
       if(background)scene.add(background)
       shadows(bounds)
