@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import * as T from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
@@ -10,11 +10,17 @@ import { osmRoads } from './osm-roads.js'
 import { peripheralRoads } from './peripheral-roads.js'
 import { createBuildings } from './buildings.js'
 import { createBlocks } from './blocks.js'
+import { createDetailedLandmark } from './landmarks.js'
+import { shadeTerrain, terrainEdge } from './terrain-edge.js'
+import { overviewFrame } from './overview-frame.js'
+import { createLocalTerrainLayer } from './local-terrain.js'
 import { loadNanchangElevation } from '../../../scripts/nanchang/elevation-reader.js'
 import boundaryGeo from './nanchang-boundary.json'
 import './atlas.scss'
 
 const router = useRouter()
+const section = ref('景区')
+const layersOpen = ref(false)
 const host = ref()
 const mapOverlay = ref()
 const selected = ref(null)
@@ -31,9 +37,8 @@ const collapsed = ref(false)
 const loading = ref(true)
 const error = ref('')
 const modeText = computed(() => firstPerson.value ? '第一视角漫游' : '城市总览')
-// 默认先展示带 DEM 起伏的三维地形和公开建筑体量。高德影像保留为叠加参照，
-// 避免一张带透明度的平面瓦片遮住地形、道路和楼群。
-const layers = ref({ base: true, amap: false, roads: true, blocks: true, landmarks: true, labels: true })
+// 总览默认突出地形、道路与景点，建筑和影像可在图层中单独开启。
+const layers = ref({ base: true, amap: false, roads: true, blocks: false, landmarks: true, labels: true })
 const filteredPlaces = computed(() => {
   const q = query.value.trim()
   return q ? nanchangPlaces.filter(place => `${place.name}${place.category}${place.description}`.includes(q)) : nanchangPlaces
@@ -43,21 +48,30 @@ const filteredRoads = computed(() => {
   const list = q ? nanchangRoads.filter(road => `${road.name}${road.area}`.includes(q)) : nanchangRoads.slice(0, 8)
   return list
 })
+// 景区缩略图来自本地地形与道路数据，供列表定位使用。
+function placePreview(place) {
+  return `/nanchang/previews/${place.id}.webp`
+}
 
 let renderer, scene, camera, orbit, pointer, raf, raycaster, pointerDown, disposed = false
 let landmarkRoot, markerRoot, roadsRoot, baseRoot, waterRoot, amapRoot, amapMesh, terrainMesh
 let buildingLayer
 let blocksLayer
+let localTerrain
 let elevationSample = null
 let reliefTexture = null
 let surfaceGeometry = null
 let districtLabels = []
+let siteLabels = []
+let selectedLabel = null
+let homeView = true
 const districtLabelOffsets = {
   '东湖区': [38, -28], '西湖区': [-48, 26], '青云谱区': [45, 36], '青山湖区': [72, -18],
   '红谷滩区': [-74, -26], '新建区': [-52, -24], '湾里管理局': [-10, -28], '南昌县': [-18, 22],
   '安义县': [0, -22], '进贤县': [0, 20]
 }
 const interactive = []
+const walkSky = new T.Color(0xbcdce5)
 
 function labelSprite(text, color = '#e7f6ef') {
   const canvas = document.createElement('canvas')
@@ -388,48 +402,22 @@ function makeDistrictBoundaries() {
 
 function addCityBase() {
   baseRoot = new T.Group()
-  // 每个区县保留真实外环，底部叠成同一座市域底盘，避免把安义、进贤裁掉。
-  for (const { points } of CITY_RINGS) {
-    const outline = new T.Shape()
-    points.forEach(([x, z], index) => index ? outline.lineTo(x, -z) : outline.moveTo(x, -z))
-    outline.closePath()
-    const slab = new T.Mesh(new T.ExtrudeGeometry(outline, { depth: 18, bevelEnabled: true, bevelSegments: 2, bevelSize: 3, bevelThickness: 2 }), material(0x4a8178, { roughness: .98 }))
-    slab.rotation.x = -Math.PI / 2
-    slab.position.y = -18
-    slab.castShadow = true
-    slab.receiveShadow = true
-    slab.visible = false
-    baseRoot.add(slab)
-  }
-  const terrain = new T.Mesh(surfaceGeometry || makeTerrainSurface(), new T.MeshStandardMaterial({
-    color: 0xb3cfb3,
-    map: reliefTexture || makeMapTexture(),
-    roughness: .96,
-    metalness: 0,
-    side: T.DoubleSide
+  const geometry = shadeTerrain(surfaceGeometry || makeTerrainSurface())
+  // Cartographic color is independent of the bright scene lights used for
+  // buildings. The vertex shading still follows the real terrain normals.
+  const terrain = new T.Mesh(geometry, new T.MeshBasicMaterial({
+    map: reliefTexture || makeMapTexture(), vertexColors: true, side: T.DoubleSide
   }))
   terrainMesh = terrain
-  // 市域地形使用真实影像底图，关闭自身投影可避免大网格在阴影贴图中产生条带。
-  terrain.castShadow = false
-  terrain.receiveShadow = true
-  baseRoot.add(terrain)
-  const edgeMaterial = new T.LineBasicMaterial({ color: 0xe3f0df, transparent: true, opacity: .9 })
-  for (const { points } of CITY_RINGS) {
-      const edge = new T.LineLoop(new T.BufferGeometry().setFromPoints(points.map(([x, z]) => new T.Vector3(x, cityHeight(x, z) + 1, z))), edgeMaterial)
-    baseRoot.add(edge)
-  }
+  // 近景道路与水系直接绘制在地形材质上，避免悬浮图层遮挡地面。
+  localTerrain = createLocalTerrainLayer()
+  localTerrain.attach(terrain.material)
+  localTerrain.load()
+  baseRoot.add(terrain, terrainEdge(geometry))
   scene.add(baseRoot)
+  // The overview already paints the actual waterways onto the relief. Avoid
+  // the old illustrative rectangles and river polygons floating over it.
   waterRoot = new T.Group()
-  makePark(-1850, -750, 720, 420, 0xb3d4ad, -.08)
-  makePark(-920, -1120, 560, 260, 0xb3d4ad, .16)
-  makePark(930, -180, 620, 360, 0xb8d9b3, -.15)
-  makePark(170, 690, 460, 280, 0xb8d9b3, .2)
-  makePark(-50, 1120, 600, 320, 0xb8d9b3, -.08)
-  // 赣江主河道和湖泊使用不规则多边形，避免总览时看成几块规则矩形。
-  makeCurvedRiver()
-  makeWaterPolygon([[-340, 540], [-220, 470], [40, 500], [170, 650], [88, 780], [-140, 820], [-300, 735]], 0x76bec4)
-  makeWaterPolygon([[820, -250], [1040, -340], [1360, -270], [1435, -90], [1260, 80], [970, 18], [805, -105]], 0x76bec4)
-  makeWaterPolygon([[-2700, -1580], [-2590, -1660], [-2400, -1600], [-2390, -1490], [-2550, -1425], [-2720, -1480]], 0x76bec4)
   scene.add(waterRoot)
 }
 
@@ -614,220 +602,15 @@ function makeLandmark(place) {
   const group = new T.Group()
   group.position.set(place.x, cityHeight(place.x, place.z), place.z)
   group.userData.place = place
-  const base = new T.Mesh(new T.CylinderGeometry(94, 108, 8, 24), material(0x91b29b))
-  base.position.y = 4
-  group.add(base)
-  const main = material(place.color)
-  if (place.id === 'nanchang-star') {
-    const pier = new T.Mesh(new T.BoxGeometry(28, 130, 28), main)
-    pier.position.y = 65
-    group.add(pier)
-    const ring = new T.Mesh(new T.TorusGeometry(96, 8, 16, 64), main)
-    ring.rotation.x = Math.PI / 2
-    ring.position.y = 126
-    group.add(ring)
-    for (let i = 0; i < 12; i++) {
-      const a = i / 12 * Math.PI * 2
-      const cabin = new T.Mesh(new T.SphereGeometry(10, 12, 8), material(0x8ed8d7))
-      cabin.position.set(Math.cos(a) * 96, 126, Math.sin(a) * 96)
-      group.add(cabin)
-    }
-  } else if (place.id === 'meiling') {
-    for (let i = 0; i < 7; i++) {
-      const cone = new T.Mesh(new T.ConeGeometry(120 - i * 10, 190 + (i % 3) * 70, 7), material(i % 2 ? 0x477f71 : 0x5d9776))
-      cone.position.set((i - 3) * 74, 92 + (i % 2) * 34, (i % 3 - 1) * 72)
-      group.add(cone)
-    }
-  } else if (place.id === 'yaohu' || place.id === 'xianghu' || place.id === 'aixihu') {
-    const water = new T.Mesh(new T.CylinderGeometry(150, 165, 5, 40), material(0x2a8a9c, { transparent: true, opacity: .86, metalness: .16 }))
-    water.scale.set(place.id === 'xianghu' ? 1.45 : place.id === 'aixihu' ? 1.55 : 1.2, 1, .72)
-    water.position.y = 5
-    group.add(water)
-    const island = new T.Mesh(new T.CylinderGeometry(52, 64, 14, 18), material(place.color))
-    island.position.y = 12
-    group.add(island)
-    if (place.id === 'aixihu') {
-      const tower = new T.Mesh(new T.CylinderGeometry(11, 15, 92, 8), material(0xd5c17f))
-      tower.position.set(22, 51, -14)
-      group.add(tower)
-      const roof = new T.Mesh(new T.ConeGeometry(22, 18, 8), material(0x5f8f7e))
-      roof.position.set(22, 104, -14)
-      group.add(roof)
-    }
-  } else if (place.id === 'tengwang') {
-    const podium = new T.Mesh(new T.BoxGeometry(128, 18, 92), material(0xc8745f))
-    podium.position.y = 13
-    group.add(podium)
-    for (let level = 0; level < 5; level++) {
-      const floor = new T.Mesh(new T.BoxGeometry(92 - level * 10, 20, 68 - level * 6), main)
-      floor.position.y = 32 + level * 18
-      group.add(floor)
-      const roof = new T.Mesh(new T.ConeGeometry(64 - level * 6, 16, 4), material(0x304b53))
-      roof.rotation.y = Math.PI / 4
-      roof.position.y = 44 + level * 18
-      group.add(roof)
-    }
-  } else if (place.id === 'badashanren') {
-    const wall = new T.Mesh(new T.BoxGeometry(190, 14, 118), material(0x9f886e))
-    wall.position.y = 10
-    group.add(wall)
-    for (let i = -1; i <= 1; i++) {
-      const hall = new T.Mesh(new T.BoxGeometry(42, 34, 38), main)
-      hall.position.set(i * 54, 32, 0)
-      group.add(hall)
-    }
-  } else if (place.id === 'bayi-square') {
-    const plaza = new T.Mesh(new T.BoxGeometry(210, 7, 150), material(0xd8b987))
-    plaza.position.y = 5
-    group.add(plaza)
-    const tower = new T.Mesh(new T.CylinderGeometry(15, 22, 150, 10), material(0xe2a36d))
-    tower.position.y = 82
-    group.add(tower)
-    const star = new T.Mesh(new T.ConeGeometry(32, 50, 4), material(0xc67458))
-    star.rotation.y = Math.PI / 4
-    star.position.y = 170
-    group.add(star)
-    const pool = new T.Mesh(new T.BoxGeometry(124, 2, 18), material(0x78c5cc, { transparent: true, opacity: .82 }))
-    pool.position.set(0, 9, 62)
-    group.add(pool)
-  } else if (place.id === 'autumn-water') {
-    const square = new T.Mesh(new T.BoxGeometry(260, 6, 170), material(0xd4c7a8))
-    square.position.y = 4
-    group.add(square)
-    for (let i = -2; i <= 2; i++) {
-      const fountain = new T.Mesh(new T.CylinderGeometry(10, 14, 36, 14), material(0x79c6c6))
-      fountain.position.set(i * 42, 24, 0)
-      group.add(fountain)
-    }
-    const stage = new T.Mesh(new T.BoxGeometry(160, 18, 34), material(0x8fae9d))
-    stage.position.set(0, 15, -56)
-    group.add(stage)
-  } else if (place.id === 'bayi-museum') {
-    const hall = new T.Mesh(new T.BoxGeometry(150, 42, 82), main)
-    hall.position.y = 29
-    group.add(hall)
-    const roof = new T.Mesh(new T.BoxGeometry(166, 8, 96), material(0x8e5d50))
-    roof.position.y = 54
-    group.add(roof)
-    const gate = new T.Mesh(new T.BoxGeometry(42, 58, 12), material(0xc98365))
-    gate.position.set(0, 34, 48)
-    group.add(gate)
-  } else if (place.id === 'jiangxi-museum') {
-    const mainHall = new T.Mesh(new T.BoxGeometry(170, 54, 118), main)
-    mainHall.position.y = 34
-    group.add(mainHall)
-    const wing = new T.Mesh(new T.BoxGeometry(230, 18, 46), material(0xd5ba86))
-    wing.position.y = 15
-    group.add(wing)
-    const roof = new T.Mesh(new T.ConeGeometry(104, 32, 4), material(0x668d7e))
-    roof.rotation.y = Math.PI / 4
-    roof.position.y = 76
-    group.add(roof)
-  } else if (place.id === 'qingyunpu') {
-    const courtyard = new T.Mesh(new T.BoxGeometry(190, 6, 132), material(0xb9d19f))
-    courtyard.position.y = 4
-    group.add(courtyard)
-    const hall = new T.Mesh(new T.BoxGeometry(76, 36, 58), main)
-    hall.position.set(0, 28, -10)
-    group.add(hall)
-    const roof = new T.Mesh(new T.ConeGeometry(58, 22, 4), material(0x5f7f68))
-    roof.rotation.y = Math.PI / 4
-    roof.position.set(0, 53, -10)
-    group.add(roof)
-    for (const x of [-70, 70]) {
-      const tree = new T.Mesh(new T.ConeGeometry(20, 66, 8), material(0x538766))
-      tree.position.set(x, 34, 38)
-      group.add(tree)
-    }
-  } else if (place.id === 'laofushan') {
-    const square = new T.Mesh(new T.BoxGeometry(190, 7, 150), material(0xd5c6a9))
-    square.position.y = 5
-    group.add(square)
-    const tower = new T.Mesh(new T.CylinderGeometry(22, 32, 130, 8), material(0xc76c59))
-    tower.position.y = 72
-    group.add(tower)
-    const cap = new T.Mesh(new T.ConeGeometry(42, 24, 8), material(0x587f71))
-    cap.position.y = 142
-    group.add(cap)
-  } else if (place.id === 'wanshougong') {
-    const platform = new T.Mesh(new T.BoxGeometry(180, 9, 125), material(0xb88f65))
-    platform.position.y = 6
-    group.add(platform)
-    for (let i = -1; i <= 1; i++) {
-      const hall = new T.Mesh(new T.BoxGeometry(48, 42, 58), main)
-      hall.position.set(i * 56, 30, i === 0 ? -5 : 4)
-      group.add(hall)
-      const roof = new T.Mesh(new T.ConeGeometry(38, 20, 4), material(0x4f7668))
-      roof.rotation.y = Math.PI / 4
-      roof.position.set(i * 56, 63, i === 0 ? -5 : 4)
-      group.add(roof)
-    }
-    const gate = new T.Mesh(new T.BoxGeometry(116, 12, 10), material(0xd8ad6d))
-    gate.position.set(0, 25, 57)
-    group.add(gate)
-  } else if (place.id === 'zoo') {
-    const park = new T.Mesh(new T.BoxGeometry(190, 8, 140), material(0x77a977))
-    park.position.y = 5
-    group.add(park)
-    for (let i = 0; i < 5; i++) {
-      const dome = new T.Mesh(new T.SphereGeometry(24, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), material(i % 2 ? 0x9dbd88 : 0xd0ba7a))
-      dome.position.set(-68 + i * 34, 20, (i % 2 ? 25 : -25))
-      group.add(dome)
-    }
-    const gate = new T.Mesh(new T.BoxGeometry(130, 18, 12), material(0xc96d5e))
-    gate.position.set(0, 22, 64)
-    group.add(gate)
-  } else if (place.id === 'nanchang-ship') {
-    const dock = new T.Mesh(new T.BoxGeometry(180, 8, 120), material(0x7da59a))
-    dock.position.y = 5
-    group.add(dock)
-    const hull = new T.Mesh(new T.CapsuleGeometry(24, 118, 8, 16), material(0x536f73))
-    hull.rotation.z = Math.PI / 2
-    hull.rotation.y = Math.PI / 2
-    hull.position.y = 35
-    group.add(hull)
-    const deck = new T.Mesh(new T.BoxGeometry(76, 9, 24), material(0xb2c4b8))
-    deck.position.set(-5, 59, 0)
-    group.add(deck)
-    const mast = new T.Mesh(new T.CylinderGeometry(4, 5, 62, 8), material(0xd7b26c))
-    mast.position.set(25, 83, 0)
-    group.add(mast)
-  } else if (place.id === 'haihun') {
-    const mound = new T.Mesh(new T.ConeGeometry(108, 38, 12), material(0x7ca179))
-    mound.scale.z = .72
-    mound.position.y = 20
-    group.add(mound)
-    const museum = new T.Mesh(new T.BoxGeometry(125, 38, 75), material(0xb98c68))
-    museum.position.set(0, 40, 54)
-    group.add(museum)
-    const roof = new T.Mesh(new T.ConeGeometry(78, 24, 4), material(0x4f7668))
-    roof.rotation.y = Math.PI / 4
-    roof.position.set(0, 72, 54)
-    group.add(roof)
-  } else {
-    const body = new T.Mesh(new T.BoxGeometry(128, Math.max(place.height, 20), 86), main)
-    body.position.y = Math.max(place.height, 20) / 2 + 8
-    group.add(body)
-      const roof = new T.Mesh(new T.ConeGeometry(86, 28, 4), material(0x597c70))
-    roof.rotation.y = Math.PI / 4
-    roof.position.y = Math.max(place.height, 20) + 22
-    group.add(roof)
-    if (place.id === 'shengjin') {
-      const tower = new T.Mesh(new T.CylinderGeometry(20, 30, 90, 8), material(0xd7a45d))
-      tower.position.set(0, 62, 0)
-      group.add(tower)
-    }
+  // The park entry shares the pavilion location and does not need a second copy.
+  const detail = place.id === 'wangteng-park' ? null : createDetailedLandmark(place.id)
+  if (detail) {
+    // Local models are authored in metres. The city uses one unit per 10 m.
+    const scale = place.id === 'shengjin' ? .025 : .036
+    detail.scale.setScalar(scale)
+    group.add(detail)
+    interactive.push(group)
   }
-  // 模型参数与城市投影同处十米级场景单位，地标实体缩到真实的百米级体量。
-  group.traverse(node => {
-    if (!node.isMesh) return
-    node.scale.multiplyScalar(.06)
-    node.position.multiplyScalar(.06)
-  })
-  const label = labelSprite(place.name, '#2d6657')
-  label.position.y = Math.max(place.height * .1, 8) + 14
-  group.add(label)
-  interactive.push(group)
   return group
 }
 
@@ -842,7 +625,7 @@ async function addCity() {
   }
   // 优先使用由 DEM 清洗生成的地形色带，网络或资源缺失时回退到内置纸图。
   try {
-    reliefTexture = await new T.TextureLoader().loadAsync('/nanchang/relief.webp')
+    reliefTexture = await new T.TextureLoader().loadAsync('/nanchang/overview.webp')
     reliefTexture.colorSpace = T.SRGBColorSpace
     reliefTexture.anisotropy = 4
   } catch (cause) {
@@ -854,14 +637,14 @@ async function addCity() {
     console.warn('南昌 DEM 三角网暂时不可用，使用规则网格', cause)
   }
   scene = new T.Scene()
-  scene.background = new T.Color(0xeaf3ed)
-  scene.fog = new T.Fog(0xeaf3ed, 12500, 26000)
+  // Transparent background lets the map sit on the same paper as its controls.
+  scene.background = null
   // The city scene spans more than ten kilometres. A near plane of 0.1 makes
   // the depth buffer lose precision at the overview distance, so terrain,
   // road shoulders and the dense building layer can shimmer as OrbitControls
   // rotates. Keep a small first-person safety margin while reserving depth
   // precision for the actual city scale.
-  camera = new T.PerspectiveCamera(38, 1, 5, 26000)
+  camera = new T.PerspectiveCamera(38, 1, 5, 80000)
   // 采用斜向市域视角，让赣江、梅岭起伏和城市实体有可见侧面，
   // 避免初始镜头把高德影像看成一张平面图。
   camera.position.set(5400, 3600, 5700)
@@ -876,12 +659,22 @@ async function addCity() {
   orbit.target.set(0, 132, 0)
   orbit.enableDamping = true
   orbit.dampingFactor = .07
-  orbit.maxPolarAngle = Math.PI / 2.02
+  orbit.maxPolarAngle = 1.27
   orbit.minDistance = 90
-  orbit.maxDistance = 22000
+  orbit.maxDistance = 60000
+  orbit.addEventListener('start', () => { homeView = false })
   pointer = new PointerLockControls(camera, renderer.domElement)
-  pointer.addEventListener('lock', () => { firstPerson.value = true; orbit.enabled = false })
-  pointer.addEventListener('unlock', () => { firstPerson.value = false; orbit.enabled = true; setLabelsVisible(true) })
+  pointer.addEventListener('lock', () => {
+    if (!firstPerson.value) { pointer.unlock(); return }
+    orbit.enabled = false
+  })
+  pointer.addEventListener('unlock', () => {
+    if (!firstPerson.value) return
+    firstPerson.value = false
+    orbit.enabled = true
+    setLabelsVisible(layers.value.labels)
+    if (selected.value) showPlace(selected.value)
+  })
   raycaster = new T.Raycaster()
   const hemi = new T.HemisphereLight(0xf8fff7, 0x557c78, 2.7)
   const sun = new T.DirectionalLight(0xfff0cf, 4.2)
@@ -893,20 +686,12 @@ async function addCity() {
   sun.shadow.camera.bottom = -6000
   sun.position.set(-4200, 7200, 2800)
   scene.add(hemi, sun)
-  const ground = new T.Mesh(new T.PlaneGeometry(22000, 20000), material(0xe8f1e9, { roughness: 1 }))
-  ground.rotation.x = -Math.PI / 2
-  ground.position.y = -24
-  scene.add(ground)
-  // Do not draw a diagnostic ground grid in the production atlas. At the
-  // overview angle its 200-unit lines read as frozen horizontal stripes over
-  // the terrain while the camera is rotating.
   addCityBase()
   amapRoot = new T.Group()
   scene.add(amapRoot)
   // 高德影像是可选参照层。首屏不请求它，让地形和建筑先完成可见的三维总览，
   // 用户点击“高德”或“卫星”后再加载瓦片。
   roadsRoot = new T.Group()
-  for (const road of nanchangRoads) roadsRoot.add(makeRoad(road))
   roadsRoot.add(makeOsmRoadNetwork())
   scene.add(roadsRoot)
   // 公开建筑轮廓由 buildings.js 统一构建，并按视距切换远近 LOD。
@@ -934,6 +719,16 @@ async function addCity() {
     label.className = 'nanchang-map-label'
     mapOverlay.value?.append(label)
     return label
+  })
+  const overviewSites = ['tengwang', 'shengjin', 'autumn-water', 'meiling', 'nanchang-star', 'jiangxi-museum']
+  siteLabels = overviewSites.map(id => {
+    const place = nanchangPlaces.find(item => item.id === id)
+    const label = document.createElement('button')
+    label.className = 'nanchang-site-label'
+    label.textContent = place.name
+    label.addEventListener('click', () => showPlace(place))
+    mapOverlay.value?.append(label)
+    return { place, label }
   })
   resize()
   loading.value = false
@@ -981,18 +776,18 @@ function animate() {
   raf = requestAnimationFrame(animate)
   const dt = Math.min(.05, clock.getDelta())
   if (firstPerson.value) {
-    const speed = 30 * dt
+    const speed = .18 * dt
     const previousX = camera.position.x, previousZ = camera.position.z
     if (keys.has('KeyW') || keys.has('ArrowUp')) pointer.moveForward(speed)
     if (keys.has('KeyS') || keys.has('ArrowDown')) pointer.moveForward(-speed)
     if (keys.has('KeyA') || keys.has('ArrowLeft')) pointer.moveRight(-speed)
     if (keys.has('KeyD') || keys.has('ArrowRight')) pointer.moveRight(speed)
     // 建筑层异步到达后仍使用同一套公开轮廓做轻量碰撞，避免第一视角穿入楼体。
-    if (buildingLayer?.blocked?.(camera.position.x, camera.position.z, 4) || blocksLayer?.blocked?.(camera.position.x, camera.position.z, 4)) {
+    if (buildingLayer?.blocked?.(camera.position.x, camera.position.z, .25) || blocksLayer?.blocked?.(camera.position.x, camera.position.z, .25)) {
       camera.position.x = previousX
       camera.position.z = previousZ
     }
-    camera.position.y = cityHeight(camera.position.x, camera.position.z) + 70
+    camera.position.y = cityHeight(camera.position.x, camera.position.z) + .17
     camera.position.x = T.MathUtils.clamp(camera.position.x, -4800, 7000)
     camera.position.z = T.MathUtils.clamp(camera.position.z, -5300, 6100)
   } else {
@@ -1000,20 +795,33 @@ function animate() {
     markerRoot.quaternion.copy(camera.quaternion)
   }
   const overviewLabels = !firstPerson.value && layers.value.labels && camera.position.distanceTo(orbit.target) > 2600
-  if (markerRoot) markerRoot.visible = overviewLabels
-  if (landmarkRoot) landmarkRoot.traverse(node => { if (node.isSprite) node.visible = overviewLabels })
+  if (markerRoot) markerRoot.visible = false
+  if (landmarkRoot) {
+    landmarkRoot.visible = layers.value.landmarks && camera.position.distanceTo(orbit.target) < 1800
+    landmarkRoot.traverse(node => { if (node.isSprite) node.visible = false })
+  }
   if (!overviewLabels) districtLabels.forEach(label => { label.hidden = true })
-  // 公开建筑轮廓按视距切换远近 LOD，第一视角隐藏建筑避免遮挡出生点。
+  // 总览默认隐藏建筑，漫游时显示公开轮廓并使用碰撞检测避让。
   const viewDistance = camera.position.distanceTo(orbit.target)
+  const detailActive = localTerrain?.update(
+    firstPerson.value ? camera.position.x : orbit.target.x,
+    firstPerson.value ? camera.position.z : orbit.target.z,
+    layers.value.base && !layers.value.amap ? (firstPerson.value ? 20 : viewDistance) : Infinity,
+    layers.value.roads
+  )
+  if (roadsRoot) roadsRoot.visible = !detailActive && layers.value.roads && (firstPerson.value || viewDistance < 2200)
+  const near = firstPerson.value ? .015 : Math.max(.015, Math.min(5, viewDistance * .00055))
+  if (camera.near !== near) { camera.near = near; camera.updateProjectionMatrix() }
   if (buildingLayer) {
-    buildingLayer.root.visible = layers.value.blocks
     buildingLayer.update(camera.position.x, camera.position.z, viewDistance, firstPerson.value)
+    buildingLayer.root.visible = firstPerson.value || (layers.value.blocks && viewDistance < 2200)
   }
   if (blocksLayer) {
     blocksLayer.update(orbit.target.x, orbit.target.z, viewDistance, firstPerson.value)
-    if (!layers.value.blocks) blocksLayer.root.visible = false
+    if (!layers.value.blocks || viewDistance >= 2200) blocksLayer.root.visible = false
   }
   updateDistrictLabels()
+  scene.background = firstPerson.value ? walkSky : null
   renderer.render(scene, camera)
 }
 const clock = new T.Clock()
@@ -1022,22 +830,37 @@ function resize() {
   const width = host.value.clientWidth || 1
   const height = host.value.clientHeight || 1
   renderer.setSize(width, height)
-  camera.aspect = width / height
+  const inset = !firstPerson.value && !collapsed.value && width > 820 && height > 535 ? 340 : 0
+  camera.setViewOffset(width, height, -inset / 2, 28, width, height)
   camera.updateProjectionMatrix()
+  if (homeView) frameCity(width, height, inset)
 }
+function frameCity(width, height, inset) {
+  const geometry = terrainMesh?.geometry
+  if (!geometry || !orbit) return
+  geometry.computeBoundingBox()
+  const { target, position } = overviewFrame(geometry.boundingBox, width, height, inset, camera.fov, geometry.getAttribute('position'))
+  orbit.target.copy(target)
+  camera.position.copy(position)
+  orbit.update()
+}
+watch(collapsed, () => resize())
+watch(firstPerson, () => resize())
 function showPlace(place) {
+  homeView = false
   selected.value = place
   if (!place || firstPerson.value) return
-  orbit.target.set(place.x, cityHeight(place.x, place.z) + 16, place.z)
+  orbit.target.set(place.x, cityHeight(place.x, place.z) + 2, place.z)
   const direction = new T.Vector3(.86, .62, .86).normalize()
-  const viewpoint = new T.Vector3(place.x, cityHeight(place.x, place.z), place.z).addScaledVector(direction, 260)
-  viewpoint.y = cityHeight(viewpoint.x, viewpoint.z) + 90
+  const viewpoint = new T.Vector3(place.x, cityHeight(place.x, place.z), place.z).addScaledVector(direction, 42)
+  viewpoint.y = cityHeight(viewpoint.x, viewpoint.z) + 24
   camera.position.copy(viewpoint)
   orbit.update()
   // 景点近景切到更高分辨率瓦片，避免整市低级别影像在近处被放大。
   if (layers.value.amap) loadAmapBase(amapStyle.value, { center: place, zoom: 14, grid: 5 })
 }
 function focusRoad(road) {
+  homeView = false
   selected.value = null
   exitFirstPerson()
   orbit.target.set(road.x, cityHeight(road.x, road.z), road.z)
@@ -1050,34 +873,84 @@ function focusRoad(road) {
 }
 function resetView() {
   selected.value = null
+  if (selectedLabel) selectedLabel.hidden = true
   exitFirstPerson()
-  orbit.target.set(0, 132, 0)
-  camera.position.set(5400, 3600, 5700)
-  orbit.update()
+  homeView = true
+  resize()
   if (layers.value.amap) loadAmapBase(amapStyle.value)
 }
 function setLabelsVisible(visible) {
   landmarkRoot?.traverse(node => { if (node.isSprite) node.visible = visible })
   if (markerRoot) markerRoot.visible = visible
   districtLabels.forEach(label => { label.hidden = !visible })
+  if (!visible && selectedLabel) selectedLabel.hidden = true
 }
+
+// Keep one selected-place label for close views where the model itself is small or absent.
+function ensureSelectedLabel(place) {
+  if (!mapOverlay.value || !place) return
+  if (!selectedLabel) {
+    const label = document.createElement('span')
+    label.className = 'nanchang-site-label nanchang-site-label--selected'
+    mapOverlay.value.append(label)
+    selectedLabel = label
+  }
+  selectedLabel.textContent = place.name
+  selectedLabel.hidden = true
+}
+watch(selected, place => {
+  if (place) ensureSelectedLabel(place)
+  else if (selectedLabel) selectedLabel.hidden = true
+})
 
 // 在市域总览上投影区县名称，避免远景只剩下几何体而缺少地图语义。
 function updateDistrictLabels() {
-  if (!mapOverlay.value || firstPerson.value || !layers.value.labels) return
+  if (!mapOverlay.value) return
+  const visible = !firstPerson.value && layers.value.labels && camera.position.distanceTo(orbit.target) > 2600
+  const closeVisible = !firstPerson.value && layers.value.labels && camera.position.distanceTo(orbit.target) <= 2600
   const width = host.value?.clientWidth || 1
   const height = host.value?.clientHeight || 1
+  const left = !collapsed.value && width > 820 && height > 535 ? 330 : 0
   const point = new T.Vector3()
+  if (selectedLabel && selected.value && closeVisible) {
+    const labelHeight = ['tengwang', 'shengjin'].includes(selected.value.id) ? 5 : 1.5
+    point.set(selected.value.x, cityHeight(selected.value.x, selected.value.z) + labelHeight, selected.value.z).project(camera)
+    if (point.z > -1 && point.z < 1 && point.x > -1 && point.x < 1 && point.y > -1 && point.y < 1) {
+      const x = (point.x + 1) * width / 2
+      const y = (1 - point.y) * height / 2 - 12
+      selectedLabel.hidden = x <= left + 8 || x >= width - 8 || y <= 62 || y >= height - 72
+      selectedLabel.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%)`
+    } else selectedLabel.hidden = true
+  } else if (selectedLabel) selectedLabel.hidden = true
+  if (!visible) {
+    districtLabels.forEach(label => { label.hidden = true })
+    siteLabels.forEach(({ label }) => { label.hidden = true })
+    return
+  }
+  const occupied = []
+  function placeLabel(label, x, y, w, h) {
+    const box = [x - w / 2, y - h / 2, x + w / 2, y + h / 2]
+    const fits = box[0] > left + 8 && box[2] < width - 8 && box[1] > 62 && box[3] < height - 72
+      && !occupied.some(b => box[0] < b[2] + 5 && box[2] > b[0] - 5 && box[1] < b[3] + 5 && box[3] > b[1] - 5)
+    label.hidden = !fits
+    if (fits) {
+      occupied.push(box)
+      label.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%)`
+    }
+  }
+  for (const { place, label } of siteLabels) {
+    point.set(place.x, cityHeight(place.x, place.z) + 30, place.z).project(camera)
+    if (point.z <= -1 || point.z >= 1) { label.hidden = true; continue }
+    placeLabel(label, (point.x + 1) * width / 2, (1 - point.y) * height / 2 - 15, place.name.length * 13 + 24, 27)
+  }
   nanchangDistricts.forEach((district, index) => {
     const label = districtLabels[index]
     if (!label) return
     point.set(district.x, cityHeight(district.x, district.z) + 125, district.z).project(camera)
-    const visible = point.z > -1 && point.z < 1 && point.x > -1 && point.x < 1 && point.y > -1 && point.y < 1
-    label.hidden = !visible
-    if (visible) {
+    if (point.z > -1 && point.z < 1 && point.x > -1 && point.x < 1 && point.y > -1 && point.y < 1) {
       const [offsetX, offsetY] = districtLabelOffsets[district.name] || [0, 0]
-      label.style.transform = `translate(${(point.x + 1) * width / 2 + offsetX}px, ${(1 - point.y) * height / 2 + offsetY}px) translate(-50%, -50%)`
-    }
+      placeLabel(label, (point.x + 1) * width / 2 + offsetX, (1 - point.y) * height / 2 + offsetY, district.name.length * 16 + 8, 22)
+    } else label.hidden = true
   })
 }
 function toggleLayer(name) {
@@ -1103,38 +976,37 @@ function setAmapStyle(style) {
   loadAmapBase(style)
 }
 function enterFirstPerson(place = selected.value || nanchangPlaces[0]) {
+  homeView = false
   selected.value = place
+  layersOpen.value = false
   orbit.enabled = false
   const grade = cityHeight(place.x, place.z)
-  // 从地标底座外侧进入。景点模型的公共底座半径约 108，80 单位的旧出生点
-  // 会把相机放进滕王阁、八一广场等底座内部，造成第一视角被模型遮住。
-  // 斜向退到 260 单位左右，同时保留略高于地面的观察高度。
-  const spawnOffset = 260
-  const spawnCandidates = [[spawnOffset, 0], [-spawnOffset, 0], [0, spawnOffset], [0, -spawnOffset], [spawnOffset, spawnOffset], [spawnOffset, -spawnOffset], [-spawnOffset, spawnOffset], [-spawnOffset, -spawnOffset]]
-  const spawn = spawnCandidates
-    .filter(([dx, dz]) => !buildingLayer?.blocked?.(place.x + dx, place.z + dz, 5) && !blocksLayer?.blocked?.(place.x + dx, place.z + dz, 5))
-    .sort(([adx, adz], [bdx, bdz]) => {
-      const a = Math.abs(cityHeight(place.x + adx, place.z + adz) - grade)
-      const b = Math.abs(cityHeight(place.x + bdx, place.z + bdz) - grade)
-      return a - b
-    })[0] || spawnCandidates[0]
-  const spawnX = place.x + spawn[0]
-  const spawnZ = place.z + spawn[1]
-  // DEM 为展示级垂向增强，山坡相邻网格可能有几十个场景单位高差。
-  // 抬高眼位，避免出生点落在相邻三角面内，同时仍保留第一视角的近地观察感。
-  camera.position.set(spawnX, cityHeight(spawnX, spawnZ) + 70, spawnZ)
-  camera.lookAt(place.x, grade + 70, place.z)
-  // 第一视角优先展示地标和道路，关闭远景建筑层避免泛化楼块挡住步行净空。
+  // The map uses one scene unit per 10 metres. Start outside the landmark
+  // and keep the eye at a human height above the local ground.
+  const radii = ['tengwang', 'shengjin'].includes(place.id) ? [18, 22, 25, 30] : [8, 12, 18, 25]
+  const spawnCandidates = radii.flatMap(radius =>
+    Array.from({ length: 8 }, (_, i) => [Math.cos(i * Math.PI / 4) * radius, Math.sin(i * Math.PI / 4) * radius]))
+  const spawn = spawnCandidates.find(([dx, dz]) =>
+    !buildingLayer?.blocked?.(place.x + dx, place.z + dz, .3) && !blocksLayer?.blocked?.(place.x + dx, place.z + dz, .3)) || spawnCandidates[0]
+  const spawnX = place.x + spawn[0], spawnZ = place.z + spawn[1]
+  camera.position.set(spawnX, cityHeight(spawnX, spawnZ) + .17, spawnZ)
+  camera.lookAt(place.x, grade + (radii[0] === 18 ? 2 : .7), place.z)
   setLabelsVisible(false)
   // 部分内嵌浏览器禁用 Pointer Lock，使用画布鼠标移动作为兼容后备。
   firstPerson.value = true
-  try { pointer.lock() } catch { /* 受限容器继续使用鼠标移动后备 */ }
+  // 原生接口可能返回拒绝的 Promise，受限容器继续使用画布鼠标移动。
+  try {
+    const request = renderer.domElement.requestPointerLock?.()
+    request?.catch?.(() => {})
+  } catch { /* 受限容器继续使用鼠标移动后备 */ }
 }
 function exitFirstPerson() {
-  pointer.unlock()
-  orbit.enabled = true
+  const wasWalking = firstPerson.value
   firstPerson.value = false
-  setLabelsVisible(true)
+  if (document.pointerLockElement === renderer?.domElement) pointer?.unlock()
+  if (orbit) orbit.enabled = true
+  setLabelsVisible(layers.value.labels)
+  if (wasWalking && selected.value) showPlace(selected.value)
 }
 function toggleFirstPerson() {
   if (firstPerson.value) exitFirstPerson()
@@ -1173,6 +1045,7 @@ onBeforeUnmount(() => {
   orbit?.dispose()
   buildingLayer?.dispose?.()
   blocksLayer?.dispose?.()
+  localTerrain?.dispose()
   renderer?.dispose()
   renderer?.domElement.remove()
 })
@@ -1181,50 +1054,59 @@ onBeforeUnmount(() => {
 <template>
   <main class="nanchang-map" :class="{ 'is-first-person': firstPerson, 'is-collapsed': collapsed }">
     <div ref="host" class="nanchang-canvas" aria-label="南昌市三维地图，拖动旋转，滚轮缩放"></div>
-    <div ref="mapOverlay" class="nanchang-map-overlay" aria-hidden="true"></div>
+    <div ref="mapOverlay" class="nanchang-map-overlay"></div>
     <div class="nanchang-header">
-      <div class="nanchang-brand"><span class="brand-mark">赣</span><div><h1>南昌三维地图</h1><small>NANCHANG · JIANGXI</small></div></div>
-      <nav class="city-switch" aria-label="城市切换">
-        <button class="city-switch__active" @click="switchCity('nanchang')">南昌</button>
-        <button @click="switchCity('shaoxing')">绍兴</button>
-      </nav>
-      <div class="nanchang-header__actions"><button @click="toggleFirstPerson">{{ firstPerson ? '退出第一视角' : '第一视角漫游' }}</button><button @click="openPanorama()">实景对照 · 198机位</button><button @click="openPanorama(selected, panoramaSources[1])">360地图全景</button><button @click="resetView">复位</button></div>
+      <div class="nanchang-header__actions"><button @click="toggleFirstPerson">{{ firstPerson ? '退出第一视角' : '第一视角漫游' }}</button><button v-if="!firstPerson" :aria-expanded="layersOpen" @click="layersOpen = !layersOpen">图层</button><button @click="resetView">复位</button></div>
     </div>
-    <div class="nanchang-summary glass"><b>南昌市域</b><span>10 区县</span><span>{{ nanchangPlaces.length }} 景点</span><span>17 主街</span><span>198 机位</span></div>
-    <aside class="nanchang-panel glass" :class="{ folded: collapsed }">
-      <button class="panel-fold" @click="collapsed = !collapsed">{{ collapsed ? '展开地点' : '收起面板' }}</button>
+    <aside v-if="layersOpen" class="atlas-layer-pop glass" aria-label="地图图层">
+      <div class="atlas-layer-heading"><b>地图图层</b><button aria-label="关闭图层" @click="layersOpen = false">×</button></div>
+      <div class="layer-tools">
+        <button :class="{ active: layers.base }" @click="toggleLayer('base')">三维地形</button>
+        <button :class="{ active: layers.amap && amapStyle === 7 }" @click="toggleLayer('amap')">高德</button>
+        <button :class="{ active: layers.amap && amapStyle === 6 }" @click="setAmapStyle(6)">卫星</button>
+        <button :class="{ active: layers.roads }" @click="toggleLayer('roads')">道路</button>
+        <button :class="{ active: layers.blocks }" @click="toggleLayer('blocks')">建筑</button>
+        <button :class="{ active: layers.landmarks }" @click="toggleLayer('landmarks')">景点</button>
+        <button :class="{ active: layers.labels }" @click="toggleLayer('labels')">标注</button>
+      </div>
+      <small v-if="amapLoading">正在加载高德市域底图…</small>
+      <small v-else-if="amapError">{{ amapError }}</small>
+      <small v-else>高德与卫星为可选参考底图。</small>
+    </aside>
+    <aside v-if="!firstPerson" class="nanchang-panel glass" :class="{ folded: collapsed }">
+      <button v-if="collapsed" class="panel-fold" @click="collapsed = false">展开南昌三维地图</button>
       <template v-if="!collapsed">
-        <div class="panel-title"><span>城市导览</span><small>主要景点 · 街道 · 第一视角</small></div>
-        <div class="layer-tools" aria-label="地图图层">
-          <button :class="{ active: layers.base }" @click="toggleLayer('base')">三维地形</button>
-          <button :class="{ active: layers.amap }" @click="toggleLayer('amap')">高德</button>
-          <button :class="{ active: amapStyle === 6 }" @click="setAmapStyle(6)">卫星</button>
-          <button :class="{ active: layers.roads }" @click="toggleLayer('roads')">道路</button>
-          <button :class="{ active: layers.blocks }" @click="toggleLayer('blocks')">建筑</button>
-          <button :class="{ active: layers.landmarks }" @click="toggleLayer('landmarks')">景点</button>
-          <button :class="{ active: layers.labels }" @click="toggleLayer('labels')">标注</button>
-        </div>
-        <div class="nanchang-search"><input v-model="query" placeholder="搜索景点、街道或地标" aria-label="搜索南昌景点或街道"/><span>{{ filteredPlaces.length + filteredRoads.length }}</span></div>
-        <div class="place-list">
+        <header class="atlas-side-brand">
+          <div class="nanchang-brand"><span class="brand-mark">赣</span><div><h1>南昌三维地图</h1><small>NANCHANG · JIANGXI</small></div></div>
+          <button class="atlas-side-fold" aria-label="收起导览" @click="collapsed = true">‹</button>
+        </header>
+        <nav class="city-switch" aria-label="城市切换">
+          <button class="city-switch__active" @click="switchCity('nanchang')">南昌</button>
+          <button @click="switchCity('shaoxing')">绍兴</button>
+        </nav>
+        <div class="nanchang-search"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg><input v-model="query" placeholder="搜索景点、街道或地标" aria-label="搜索南昌景点或街道"/></div>
+        <nav v-if="!query" class="atlas-side-tabs" aria-label="导览分类">
+          <button v-for="t in ['景区','街道','实景全景']" :key="t" :aria-pressed="section === t" @click="section = t">{{ t }}<span v-if="t === '景区'">{{ nanchangPlaces.length }}</span></button>
+        </nav>
+        <div v-if="query || section === '景区'" class="place-list" aria-label="景区列表，缩略图为地形地图预览">
           <button v-for="place in filteredPlaces" :key="place.id" :class="{ active: selected?.id === place.id }" @click="showPlace(place)">
-            <span class="place-dot" :style="{ background: place.color }"></span><span><b>{{ place.name }}</b><small>{{ place.category }}</small></span><i>›</i>
+            <img class="place-preview" :src="placePreview(place)" alt="" loading="lazy" decoding="async" />
+            <span class="place-copy"><b>{{ place.name }}</b><small>{{ place.area }}</small></span><i aria-hidden="true">›</i>
           </button>
+          <p v-if="!filteredPlaces.length" class="atlas-empty">未找到景区</p>
         </div>
-        <div class="road-list">
-          <span>主要街道</span>
-          <button v-for="road in filteredRoads" :key="road.id" @click="focusRoad(road)"><b>{{ road.name }}</b><small>{{ road.area }}</small></button>
+        <div v-if="query || section === '街道'" class="road-list">
+          <button v-for="road in filteredRoads" :key="road.id" @click="focusRoad(road)"><span><b>{{ road.name }}</b><small>{{ road.area }}</small></span><i>›</i></button>
+          <p v-if="!filteredRoads.length" class="atlas-empty">未找到街道</p>
         </div>
-        <div class="panel-note">三维地形默认使用清洗后的 DEM，高德与卫星是可选参照层。公开建筑轮廓按视距切换，景点可进入第一视角漫游，现场尺寸请以测绘资料为准。</div>
-        <div v-if="amapLoading" class="panel-source">正在加载高德市域底图…</div>
-        <div v-else-if="amapError" class="panel-source panel-source--error">{{ amapError }}</div>
-        <div class="panel-panoramas">
+        <div v-if="!query && section === '实景全景'" class="panel-panoramas">
           <span>720°实景参考</span>
           <a v-for="panorama in panoramas" :key="panorama.id" :href="panorama.href" target="_blank" rel="noopener">{{ panorama.name }} <i>↗</i></a>
           <button class="source-open" @click="openPanorama(selected, panoramaSources[1])">打开 360 地图南昌全景</button>
         </div>
       </template>
     </aside>
-    <aside v-if="selected" class="nanchang-detail glass">
+    <aside v-if="selected && !firstPerson" class="nanchang-detail glass">
       <button class="detail-close" @click="selected = null">×</button>
       <small>{{ selected.category }}</small><h2>{{ selected.name }}</h2><p>{{ selected.description }}</p><p class="detail-note">{{ selected.detail }}</p>
       <button class="detail-walk" @click="enterFirstPerson(selected)">从这里进入第一视角</button>
@@ -1239,7 +1121,7 @@ onBeforeUnmount(() => {
       <iframe :src="panoramaSource.href" :title="panoramaSource.name" allow="fullscreen; gyroscope; accelerometer" loading="lazy"></iframe>
       <a class="pano-overlay__fallback" :href="panoramaSource.href" target="_blank" rel="noopener">若内嵌页面未加载，打开 {{ panoramaSource.name }} ↗</a>
     </section>
-    <footer class="nanchang-footer">数据表达为展示级城市模型 · 主要街道与景点按公开地理关系整理 · 参照 <a href="https://map.tianditu.gov.cn/" target="_blank" rel="noopener">天地图</a> · © 高德地图 · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap 贡献者</a></footer>
+    <footer class="nanchang-footer">列表缩略图为地形地图预览 · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap 贡献者</a> · <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener">地形高程数据</a></footer>
   </main>
 </template>
 
