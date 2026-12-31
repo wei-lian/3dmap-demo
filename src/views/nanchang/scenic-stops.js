@@ -4,9 +4,15 @@
 // to a specific modelled component. The south pavilion is 压江亭, the north 挹翠亭.
 import { jiangxiMuseumStops } from './museum-landmark.js'
 import { scenicMapStops } from './scenic-map-stops.js'
+import { scenicMapNorth } from './scenic-map-north.js'
+import { scenicMapSouth } from './scenic-map-south.js'
+import { wanshougongStops } from './wanshou-landmark.js'
 
 // 模型观景点原始单位为米，地图漫游使用十米场景单位。
 const museumStops = jiangxiMuseumStops.map(stop => ({ name: stop.name,
+  dx: stop.dx / 10, dz: stop.dz / 10, targetDx: stop.targetDx / 10,
+  targetDz: stop.targetDz / 10, targetHeight: stop.targetHeight / 10 }))
+const wanshouStops = wanshougongStops.map(stop => ({ name: stop.name,
   dx: stop.dx / 10, dz: stop.dz / 10, targetDx: stop.targetDx / 10,
   targetDz: stop.targetDz / 10, targetHeight: stop.targetHeight / 10 }))
 
@@ -22,6 +28,7 @@ export const scenicStops = {
   tengwang: tengwangStops,
   'wangteng-park': tengwangStops,
   'jiangxi-museum': museumStops,
+  wanshougong: wanshouStops,
   shengjin: [
     { name: '绳金塔南侧塔基', dx: 0, dz: 1.3 },
     { name: '绳金塔东侧塔身', dx: 1.3, dz: 0 },
@@ -48,11 +55,13 @@ export const scenicStops = {
 // 未独立建模的地点使用公开地图标注，标记为附近参考点。
 export function scenicStopsFor(place) {
   if (!place) return []
-  if (scenicStops[place.id]) return scenicStops[place.id]
-  const mapped = scenicMapStops[place.id]
-  if (!mapped) return []
-  return [mapped.center, ...mapped.stops].map(point => {
+  const authored = scenicStops[place.id]
+  const mapped = scenicMapStops[place.id] || scenicMapNorth[place.id] || scenicMapSouth[place.id]
+  if (!mapped) return authored || []
+  const points = authored ? mapped.stops : [mapped.center, ...mapped.stops]
+  const references = points.map(point => {
     const dx = (point.lon - place.lon) * 9670, dz = (place.lat - point.lat) * 11085
     return { name: point.name, dx, dz, targetDx: dx, targetDz: dz, targetHeight: .4, mapPoint: true }
   })
+  return authored ? [...authored, ...references] : references
 }

@@ -22,8 +22,10 @@ test('南昌街坊记录使用米制坐标并保持合理体量', async () => {
   assert.throws(() => readRecords(new ArrayBuffer(1)))
 })
 
-test('南昌街坊按视距使用分块实例并避让景点和旋转轮廓', () => {
-  const layer = createBlocks(sample(), () => 2, [{ id: 'other', x: 60, z: 70 }])
+test('南昌街坊保留未建模景点周边并避让独立地标', () => {
+  const layer = createBlocks(sample(), () => 2, [
+    { id: 'other', x: 10, z: 20 }, { id: 'bayi-museum', x: 60, z: 70 }
+  ])
   assert.equal(layer.root.userData.count, 1)
   assert.equal(layer.blocked(10, 20), true)
   assert.equal(layer.blocked(60, 70), false)

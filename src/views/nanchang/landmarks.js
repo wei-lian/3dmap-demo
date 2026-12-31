@@ -2,9 +2,10 @@ import * as T from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { finishLandmark } from './landmark-finish.js'
 import { createJiangxiMuseum } from './museum-landmark.js'
+import { createWanshougong } from './wanshou-landmark.js'
 
 // Landmark geometry is kept self-contained for later replacement by measured assets.
-export const DETAILED_LANDMARK_IDS = ['tengwang', 'shengjin', 'nanchang-star', 'bayi-square', 'bayi-museum', 'jiangxi-museum']
+export const DETAILED_LANDMARK_IDS = ['tengwang', 'shengjin', 'nanchang-star', 'bayi-square', 'bayi-museum', 'jiangxi-museum', 'wanshougong']
 
 function makeMaterial(color, options = {}) {
   return new T.MeshStandardMaterial({
@@ -569,6 +570,7 @@ function makeBayiMuseum() {
 export function createDetailedLandmark(placeOrId) {
   const id = typeof placeOrId === 'string' ? placeOrId : placeOrId?.id
   if (id === 'jiangxi-museum') return finishLandmark(createJiangxiMuseum())
+  if (id === 'wanshougong') return finishLandmark(createWanshougong())
   const model = id === 'tengwang' || id === 'wangteng-park' ? makeTengwang()
     : id === 'shengjin' ? makeShengjin()
     : id === 'nanchang-star' ? makeNanchangStar()

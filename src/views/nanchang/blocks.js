@@ -84,15 +84,14 @@ function overlaps(record, x, z, margin) {
 export function createBlocks(buffer, heightAt = () => 0, places = []) {
   const root = new T.Group()
   root.name = '南昌示意街坊'
-  const reserved = places.filter(p => Number.isFinite(p.x) && Number.isFinite(p.z))
+  const reserved = places.filter(p => LANDMARK_BOUNDS[p.id] && Number.isFinite(p.x) && Number.isFinite(p.z))
   const cells = new Map(), farCells = new Map()
   let count = 0
   for (const record of readRecords(buffer)) {
     const radius = Math.hypot(record.width, record.depth) / 2
     if (reserved.some(p => {
       const bounds = LANDMARK_BOUNDS[p.id]
-      return bounds ? Math.abs(record.x - p.x) < bounds[0] + radius + .4 && Math.abs(record.z - p.z) < bounds[1] + radius + .4
-        : Math.hypot(record.x - p.x, record.z - p.z) < 8 + radius
+      return Math.abs(record.x - p.x) < bounds[0] + radius + .4 && Math.abs(record.z - p.z) < bounds[1] + radius + .4
     })) continue
     const ix = Math.floor(record.x / CELL), iz = Math.floor(record.z / CELL), key = `${ix}:${iz}`
     if (!cells.has(key)) cells.set(key, { x: (ix+.5)*CELL, z: (iz+.5)*CELL, records: [], root: null })

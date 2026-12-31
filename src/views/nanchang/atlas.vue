@@ -15,7 +15,7 @@ import { createBuildings } from './buildings.js'
 import { createBlocks } from './blocks.js'
 import { createDetailedLandmark, DETAILED_LANDMARK_IDS } from './landmarks.js'
 import { TENGWANG_MODEL_SCALE } from './landmark-footprints.js'
-import { clipTengwangRoads } from './landmark-road-mask.js'
+import { clipTengwangRoads, clipAdditionalLandmarkRoads } from './landmark-road-mask.js'
 import { landmarkObstacles, landmarkGreenExclusion, insideLandmarkObstacles, chooseWalkSpawn } from './landmark-collision.js'
 import { createGreenTrees } from './green-trees.js'
 import { shadeTerrain, terrainEdge } from './terrain-edge.js'
@@ -671,7 +671,7 @@ function makeSurfaceRoadNetwork(data) {
     mesh.receiveShadow = true
     root.add(mesh)
   }
-  return clipTengwangRoads(root, { sceneUnits: true })
+  return clipAdditionalLandmarkRoads(clipTengwangRoads(root, { sceneUnits: true }))
 }
 
 function makeLandmark(place) {
@@ -682,7 +682,7 @@ function makeLandmark(place) {
   const detail = place.id === 'wangteng-park' ? null : createDetailedLandmark(place.id)
   if (detail) {
     // Local models are authored in metres. The city uses one unit per 10 m.
-    const scale = ['bayi-museum', 'jiangxi-museum'].includes(place.id) ? .1 : place.id === 'shengjin' ? .025 : TENGWANG_MODEL_SCALE
+    const scale = ['bayi-museum', 'jiangxi-museum', 'wanshougong'].includes(place.id) ? .1 : place.id === 'shengjin' ? .025 : TENGWANG_MODEL_SCALE
     detail.scale.setScalar(scale)
     group.add(detail)
     landmarkCollisionBoxes.push(...landmarkObstacles(group, group.position.y))
@@ -1120,7 +1120,7 @@ watch(selected, place => {
   }
   if (place) ensureSelectedLabel(place)
   else if (selectedLabel) selectedLabel.hidden = true
-})
+}, { flush: 'sync' })
 function focusScenicStop(stop) {
   if (!selected.value || !orbit || !camera) return
   stopCameraMotion()
@@ -1255,11 +1255,15 @@ function selectScenicStop(stop) {
 }
 function enterFirstPerson(place = selected.value || nanchangPlaces[0], stop = place === selected.value ? activeScenicStop.value : null) {
   if (!renderer || !scene || !camera || !orbit || loading.value || error.value) return
-  const start = walkStart(place, stop)
+  const defaultStop = (!DETAILED_LANDMARK_IDS.includes(place.id) || place.id === 'wanshougong' || place.id === 'jiangxi-museum')
+    ? scenicStopsFor(place)[0] : null
+  const destination = stop || defaultStop
+  const start = walkStart(place, destination)
   if (!start) { walkNotice.value = '附近没有可用的步行落点，请选择其他地点。'; return }
   walkNotice.value = ''
   homeView = false
   selected.value = place
+  activeScenicStop.value = destination ? selectedScenicStops.value.find(item => item.name === destination.name) || null : null
   layersOpen.value = false
   walkController?.dispose()
   walkState.value = null

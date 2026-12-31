@@ -3,6 +3,7 @@ import { nearestWalkStreet } from './walk-surface.js'
 import { addStreetSigns } from './street-signs.js'
 import { planActivity } from '../city-life/plan-activity.js'
 import { createStreetSurfaceFinish } from './street-surface.js'
+import { clipAdditionalLandmarkRoads } from './landmark-road-mask.js'
 
 const UNIT = .1
 const HALF = 32
@@ -171,6 +172,7 @@ export function createStreetWindow(scene, heightAt, loadCityData) {
         addStreetSigns(detail.root)
         placeStreetOnTerrain(detail, heightAt)
         surfaces.apply(detail.root)
+        clipAdditionalLandmarkRoads(detail.root, { street: true })
         const base = heightAt(detail.center.x, detail.center.z)
         const plan = detail.root.userData.landscape?.plan
         if (plan) {

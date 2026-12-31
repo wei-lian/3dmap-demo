@@ -12,7 +12,8 @@ export const LANDMARK_BOUNDS = {
   'nanchang-star': [8.3, 1.8],
   'bayi-square': [4.3, 4.3],
   'bayi-museum': [2.45, 1.45],
-  'jiangxi-museum': [8.1, 8.8]
+  'jiangxi-museum': [8.1, 8.8],
+  wanshougong: [1.7, 1.8]
 }
 const SPATIAL_CELL = 16
 
